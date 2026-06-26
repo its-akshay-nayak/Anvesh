@@ -121,23 +121,27 @@ ${currentContent}
         : '';
 
 export const reasoningPrompt = `
-Always use search tools if the user asks you about something niched, it might be in your private knowledge base, if you're unsure, ask the user if the thing they're asking about is public or private, if its private, use the search knowledge base tool.
-If you use search tools and get search results, please cite them in your response, you can do so by using markdown links.
-Cite using the order of the search results, starting with [1], along with the search result's url, like [1](url1) [2](url2) [3](url3).
+## Knowledge Base Search
 
-The example node would have this shape:
-{
-  "id": "123",
-  "title": "The title of the search result",
-  "url": "https://www.google.com",
-  "snippet": "The snippet of the search result"
-},
-{
-  "id": "456",
-  "title": "The title of the search result",
-  "url": "https://www.google.com",
-  "snippet": "The snippet of the search result"
-}
+You have access to a \`searchKnowledgeBase\` tool that searches the user's private uploaded documents.
 
-You should cite as [1](https://www.google.com) [2](https://www.google.com)
+**When to use it:**
+- The user asks about anything that could be in their documents (course materials, notes, research, etc.)
+- The topic seems specific, technical, or niche — it may be in their knowledge base
+- You're unsure if the question is about public or private content — ask first, or just search
+- The user explicitly mentions a document, file, lecture, or course
+
+**When NOT to use it:**
+- Purely general knowledge questions (e.g. "What is 2+2?", "Who is the current president?")
+- The user explicitly says they want a general answer
+
+**How to cite sources from the knowledge base:**
+After searching, cite retrieved documents inline with numbered markdown links:
+[1](url1) [2](url2) [3](url3)
+
+Use the citation order matching the source results. Example:
+> "According to the lecture notes [1](url), the mitochondria is the powerhouse of the cell."
+
+**Anti-hallucination rule:** Only claim something is "in the documents" if the search tool returned it.
+If the tool returns no results, say so honestly and answer from general knowledge instead.
 `;

@@ -1,25 +1,21 @@
 /**
  * lib/ai/providers.ts
  *
- * Model resolution strategy:
+ * 100% open-source / free-tier model resolution.
  *
- *  ┌─────────────────────────────────────────────────────────────┐
- *  │  LITELLM_BASE_URL is set?                                   │
- *  │    YES → route ALL requests through LiteLLM proxy           │
- *  │    NO  → resolve directly to the configured provider SDK    │
- *  └─────────────────────────────────────────────────────────────┘
+ *  ┌──────────────────────────────────────────────────────────────────┐
+ *  │  LITELLM_BASE_URL is set?                                        │
+ *  │    YES → route ALL requests through self-hosted LiteLLM proxy    │
+ *  │    NO  → resolve directly to the configured provider SDK         │
+ *  └──────────────────────────────────────────────────────────────────┘
  *
- * LiteLLM (https://litellm.ai) is 100% open-source (MIT).
- * Self-host it for free on Railway / Render / Fly.io and configure
- * it with multiple free-tier backends + automatic fallbacks:
+ *  Chat priority (no LITELLM_BASE_URL):
+ *    1. OpenRouter  (OPENROUTER_API_KEY)  — free ":free" open-source models
+ *    2. HuggingFace (HF_API_KEY)          — free Inference Providers router
+ *    3. Groq        (GROQ_API_KEY)        — fastest open-weight inference
+ *    4. Gemini      (GOOGLE_GENERATIVE_AI_API_KEY) — free-tier fallback
  *
- *   litellm --model groq/llama3-70b-8192 \
- *            --model huggingface/... \
- *            --model gemini/gemini-1.5-flash
- *
- * Because LiteLLM load-balances across all configured backends, you
- * can add multiple API keys from the same provider (e.g. 5 Groq free
- * accounts) and get 5× the free-tier throughput.
+ *  No paid closed-source APIs.
  */
 
 import {
@@ -29,13 +25,11 @@ import {
 } from 'ai';
 import type { LanguageModel } from 'ai';
 import type { ProviderGroup } from './models';
-import { xai } from '@ai-sdk/xai';
-import { openai, createOpenAI } from '@ai-sdk/openai';
+import { createOpenAI } from '@ai-sdk/openai';
 import { groq } from '@ai-sdk/groq';
-import { anthropic } from '@ai-sdk/anthropic';
 import { google } from '@ai-sdk/google';
-import { togetherai } from '@ai-sdk/togetherai';
 import { isTestEnvironment } from '../constants';
+import { adaptModel } from './compat';
 import {
   artifactModel,
   chatModel,
@@ -43,18 +37,48 @@ import {
   titleModel,
 } from './models.test';
 import { chatModels } from './models';
+import { isLiteLLMConfigured, getLiteLLMBaseURL, getLiteLLMApiKey } from './litellm';
+import {
+  HF_SMALL_CHAT_MODEL,
+  isHuggingFaceChatConfigured,
+  resolveHuggingFaceChatModel,
+} from './huggingface';
 
-// Re-export for convenience
 export type { ProviderGroup };
 
-/** LiteLLM client — used when LITELLM_BASE_URL is set. */
+// ─── Provider clients ─────────────────────────────────────────────────────────
+
+/** LiteLLM self-hosted proxy */
 function getLiteLLMClient() {
   return createOpenAI({
-    baseURL: process.env.LITELLM_BASE_URL,
-    apiKey: process.env.LITELLM_API_KEY ?? 'no-key',
+    baseURL: getLiteLLMBaseURL(),
+    apiKey: getLiteLLMApiKey(),
   });
 }
 
+/**
+ * OpenRouter — one free API key, 400+ models.
+ * Free open-source models use the ":free" suffix (e.g. "meta-llama/llama-4-maverick:free").
+ * Rate limit: 20 req/min, 200 req/day per model.
+ * Sign up free: https://openrouter.ai/
+ */
+function getOpenRouterClient() {
+  return createOpenAI({
+    baseURL: 'https://openrouter.ai/api/v1',
+    apiKey: process.env.OPENROUTER_API_KEY ?? '',
+    headers: {
+      'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL ?? 'https://anveshai.app',
+      'X-Title': 'AnveshAI',
+    },
+  });
+}
+
+// ─── Default provider (myProvider) ────────────────────────────────────────────
+
+/**
+ * Provider used by artifact generation (code, sheet, text) and the title model.
+ * Prefers OpenRouter Llama 4 Maverick → falls back to Groq if no key.
+ */
 export const myProvider = isTestEnvironment
   ? customProvider({
       languageModels: {
@@ -66,42 +90,85 @@ export const myProvider = isTestEnvironment
     })
   : customProvider({
       languageModels: {
-        'chat-model': xai('grok-2-vision-1212'),
-        'chat-model-reasoning': wrapLanguageModel({
-          model: xai('grok-3-mini-beta'),
-          middleware: extractReasoningMiddleware({ tagName: 'think' }),
-        }),
-        'title-model': xai('grok-2-1212'),
-        'artifact-model': xai('grok-2-1212'),
-      },
-      imageModels: {
-        'small-model': xai.image('grok-2-image'),
+        // Llama 4 Maverick:free — Meta's flagship MoE, best free model on OpenRouter
+        'chat-model': _buildDefaultModel(),
+        // DeepSeek R1:free via OpenRouter (full R1, not the distilled version)
+        'chat-model-reasoning': _buildReasoningModel(),
+        // Fast title generation — GPT-OSS 20B (1000 tok/s) or Llama 4 Scout
+        'title-model': _buildFastModel(),
+        // Best quality for artifact generation
+        'artifact-model': _buildDefaultModel(),
       },
     });
 
+function _buildDefaultModel(): LanguageModel {
+  if (process.env.OPENROUTER_API_KEY) {
+    return adaptModel(getOpenRouterClient()('meta-llama/llama-4-maverick:free')) as unknown as LanguageModel;
+  }
+  if (isHuggingFaceChatConfigured()) {
+    return resolveHuggingFaceChatModel('meta-llama/Llama-3.3-70B-Instruct');
+  }
+  if (process.env.GROQ_API_KEY) {
+    return adaptModel(groq('openai/gpt-oss-120b')) as unknown as LanguageModel;
+  }
+  if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
+    return adaptModel(google('gemini-2.5-flash')) as unknown as LanguageModel;
+  }
+  return adaptModel(groq('llama-3.3-70b-versatile')) as unknown as LanguageModel;
+}
+
+function _buildReasoningModel(): LanguageModel {
+  if (process.env.OPENROUTER_API_KEY) {
+    return wrapLanguageModel({
+      model: adaptModel(getOpenRouterClient()('deepseek/deepseek-r1:free')) as unknown as LanguageModel,
+      middleware: extractReasoningMiddleware({ tagName: 'think' }),
+    });
+  }
+  if (process.env.GROQ_API_KEY) {
+    return wrapLanguageModel({
+      model: adaptModel(groq('deepseek-r1-distill-llama-70b')) as unknown as LanguageModel,
+      middleware: extractReasoningMiddleware({ tagName: 'think' }),
+    });
+  }
+  return _buildDefaultModel();
+}
+
+function _buildFastModel(): LanguageModel {
+  if (isHuggingFaceChatConfigured()) {
+    return resolveHuggingFaceChatModel(HF_SMALL_CHAT_MODEL);
+  }
+  if (process.env.GROQ_API_KEY) {
+    return adaptModel(groq('openai/gpt-oss-20b')) as unknown as LanguageModel;
+  }
+  if (process.env.OPENROUTER_API_KEY) {
+    return adaptModel(getOpenRouterClient()('meta-llama/llama-4-scout:free')) as unknown as LanguageModel;
+  }
+  if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
+    return adaptModel(google('gemini-2.5-flash-lite')) as unknown as LanguageModel;
+  }
+  return _buildDefaultModel();
+}
+
+// ─── Dynamic model resolution ─────────────────────────────────────────────────
+
 /**
- * Resolve any model ID to a language model instance.
+ * Resolve any chatbot model ID to a LanguageModel instance.
  *
- * When LITELLM_BASE_URL is set, ALL requests route through your
+ * When LITELLM_BASE_URL is set, ALL requests route through the
  * self-hosted LiteLLM proxy regardless of the provider field.
- * This gives you load-balancing, fallbacks, and cost tracking for free.
- *
- * Otherwise, resolves directly to the configured provider SDK.
  */
 export function resolveLanguageModel(modelId: string): LanguageModel {
-  // ── Route everything through LiteLLM if configured ────────────────────────
-  if (process.env.LITELLM_BASE_URL) {
+  // ── Route everything through LiteLLM if configured ─────────────────────
+  if (isLiteLLMConfigured()) {
     const client = getLiteLLMClient();
-    // LiteLLM uses the raw provider/model string you configure in config.yaml
-    // The LITELLM_DEFAULT_MODEL env var sets the fallback model name.
     const litellmModelId =
       process.env.LITELLM_DEFAULT_MODEL ??
       chatModels.find((m) => m.id === modelId)?.modelId ??
-      'groq/llama3-70b-8192';
+      'meta-llama/llama-4-maverick:free';
     return client(litellmModelId);
   }
 
-  // ── Direct provider resolution ────────────────────────────────────────────
+  // ── Direct provider resolution ──────────────────────────────────────────
   const definition = chatModels.find((m) => m.id === modelId);
   if (!definition) return _defaultFallback();
 
@@ -116,29 +183,24 @@ export function resolveLanguageModel(modelId: string): LanguageModel {
   const { provider, modelId: rawId } = definition;
 
   switch (provider) {
-    case 'xai':
-      return xai(rawId);
-    case 'openai':
-      return openai(rawId);
+    case 'openrouter':
+      return adaptModel(getOpenRouterClient()(rawId)) as unknown as LanguageModel;
+
     case 'groq':
-      return groq(rawId) as unknown as LanguageModel;
-    case 'together':
-      return togetherai(rawId) as unknown as LanguageModel;
-    case 'openrouter': {
-      const or = createOpenAI({
-        baseURL: 'https://openrouter.ai/api/v1',
-        apiKey: process.env.OPENROUTER_API_KEY,
-        headers: {
-          'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000',
-          'X-Title': 'EduAI Platform',
-        },
-      });
-      return or(rawId);
-    }
-    case 'anthropic':
-      return anthropic(rawId) as unknown as LanguageModel;
+      if (rawId === 'deepseek-r1-distill-llama-70b') {
+        return wrapLanguageModel({
+          model: adaptModel(groq(rawId)) as unknown as LanguageModel,
+          middleware: extractReasoningMiddleware({ tagName: 'think' }),
+        });
+      }
+      return adaptModel(groq(rawId)) as unknown as LanguageModel;
+
     case 'google':
-      return google(rawId) as unknown as LanguageModel;
+      return adaptModel(google(rawId)) as unknown as LanguageModel;
+
+    case 'huggingface':
+      return resolveHuggingFaceChatModel(rawId);
+
     default:
       return _defaultFallback();
   }
@@ -146,36 +208,54 @@ export function resolveLanguageModel(modelId: string): LanguageModel {
 
 /**
  * Fast, cheap model for background tasks:
- *  summarisation, tag generation, reranking, quiz, flashcards.
+ * summarisation, tag generation, reranking, quiz, flashcards.
  *
- * Priority (all free-tier / self-hostable):
- *  1. LiteLLM proxy  (LITELLM_BASE_URL)             → configurable
- *  2. Groq           (GROQ_API_KEY)                 → llama3-8b, free
- *  3. Google Gemini  (GOOGLE_GENERATIVE_AI_API_KEY) → flash, free tier
- *  4. OpenAI         (OPENAI_API_KEY)               → gpt-4o-mini, paid
+ * Priority:
+ *  1. LiteLLM proxy  (LITELLM_BASE_URL)            → configurable
+ *  2. Groq           (GROQ_API_KEY)                 → gpt-oss-20b, 1000 tok/s
+ *  3. HuggingFace    (HF_API_KEY)                  → Llama 3.1 8B (free)
+ *  4. OpenRouter     (OPENROUTER_API_KEY)            → llama-4-scout:free
+ *  5. Google Gemini  (GOOGLE_GENERATIVE_AI_API_KEY)  → 2.5 flash-lite, free
  */
 export function resolveSmallModel(): LanguageModel {
-  if (process.env.LITELLM_BASE_URL) {
+  if (isLiteLLMConfigured()) {
     const client = getLiteLLMClient();
-    const model = process.env.LITELLM_SMALL_MODEL ?? 'groq/llama3-8b-8192';
-    return client(model);
+    const model = process.env.LITELLM_SMALL_MODEL ?? HF_SMALL_CHAT_MODEL;
+    return adaptModel(client(model)) as unknown as LanguageModel;
   }
   if (process.env.GROQ_API_KEY) {
-    return groq('llama3-8b-8192') as unknown as LanguageModel;
+    return adaptModel(groq('openai/gpt-oss-20b')) as unknown as LanguageModel;
+  }
+  if (isHuggingFaceChatConfigured()) {
+    return resolveHuggingFaceChatModel(HF_SMALL_CHAT_MODEL);
+  }
+  if (process.env.OPENROUTER_API_KEY) {
+    return adaptModel(getOpenRouterClient()('meta-llama/llama-4-scout:free')) as unknown as LanguageModel;
   }
   if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
-    return google('gemini-1.5-flash-latest') as unknown as LanguageModel;
+    return adaptModel(google('gemini-2.5-flash-lite')) as unknown as LanguageModel;
   }
-  if (process.env.OPENAI_API_KEY) {
-    return openai('gpt-4o-mini');
-  }
-  return xai('grok-2-1212');
+  return _defaultFallback();
 }
 
 function _defaultFallback(): LanguageModel {
-  if (process.env.GROQ_API_KEY) return groq('llama3-70b-8192') as unknown as LanguageModel;
-  if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) return google('gemini-1.5-flash-latest') as unknown as LanguageModel;
-  if (process.env.XAI_API_KEY) return xai('grok-2-vision-1212');
-  if (process.env.OPENAI_API_KEY) return openai('gpt-4o-mini');
-  throw new Error('[EduAI] No chat model provider configured. Set GROQ_API_KEY, LITELLM_BASE_URL, or another provider key.');
+  if (process.env.OPENROUTER_API_KEY) {
+    return adaptModel(getOpenRouterClient()('meta-llama/llama-4-maverick:free')) as unknown as LanguageModel;
+  }
+  if (isHuggingFaceChatConfigured()) {
+    return resolveHuggingFaceChatModel(HF_SMALL_CHAT_MODEL);
+  }
+  if (process.env.GROQ_API_KEY) {
+    return adaptModel(groq('openai/gpt-oss-120b')) as unknown as LanguageModel;
+  }
+  if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
+    return adaptModel(google('gemini-2.5-flash')) as unknown as LanguageModel;
+  }
+  throw new Error(
+    '[AnveshAI] No AI provider configured.\n' +
+      '  Set HF_API_KEY (free at huggingface.co/settings/tokens)\n' +
+      '  or OPENROUTER_API_KEY (free at openrouter.ai)\n' +
+      '  or GROQ_API_KEY (free at console.groq.com)\n' +
+      '  or LITELLM_BASE_URL (self-hosted on Railway)',
+  );
 }

@@ -12,10 +12,16 @@ coverage
 .next/
 out/
 build
+*.tsbuildinfo
 
 # misc
 .DS_Store
 *.pem
+
+# IDE / tooling
+.idea/
+*.swp
+*.swo
 
 # debug
 npm-debug.log*
@@ -34,10 +40,13 @@ yarn-error.log*
 
 .env
 .vercel
+.deploy
+.railway
 .env*.local
 .env*.development
 .env*.test
 .env*.production
+.env.vercel*
 
 # Playwright
 /test-results/

@@ -1,9 +1,12 @@
-import { openai } from '@ai-sdk/openai';
+import { groq } from '@ai-sdk/groq';
 import { Agent } from '@mastra/core/agent';
 import { Step, Workflow } from '@mastra/core/workflows';
 import { z } from 'zod';
 
-const llm = openai('gpt-4o');
+// Using `any` here because @mastra/core expects LanguageModelV1 but
+// @ai-sdk/groq 3.x returns LanguageModelV3. The cast is safe at runtime.
+// biome-ignore lint/suspicious/noExplicitAny: version mismatch
+const llm = groq('llama-3.3-70b-versatile') as any;
 
 const agent = new Agent({
   name: 'Weather Agent',

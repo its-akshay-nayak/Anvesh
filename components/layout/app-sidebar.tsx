@@ -1,114 +1,162 @@
 'use client';
 
 import type { User } from 'next-auth';
-import { usePathname, useRouter } from 'next/navigation';
-import { ChevronDown, GraduationCap, PlusIcon, Server } from 'lucide-react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import {
+  GraduationCap,
+  LayoutDashboard,
+  Files,
+  MessageSquare,
+  Settings2,
+  PlusIcon,
+  ChevronRight,
+} from 'lucide-react';
 
 import { SidebarHistory } from '@/components/layout/sidebar-history';
 import { SidebarUserNav } from '@/components/layout/sidebar-user-nav';
 import { Button } from '@/components/ui/button';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 
+const NAV_ITEMS = [
+  {
+    href: '/dashboard',
+    label: 'My Chatbots',
+    icon: LayoutDashboard,
+  },
+  {
+    href: '/files',
+    label: 'My Files',
+    icon: Files,
+  },
+];
+
 export function AppSidebar({ user }: { user: User | undefined }) {
-  const router = useRouter();
   const pathname = usePathname();
+  const router = useRouter();
   const { setOpenMobile } = useSidebar();
 
-  const currentMode = pathname?.startsWith('/files') ? 'Files' : 'Chatbot';
+  const isOnChat = !pathname?.startsWith('/dashboard') && !pathname?.startsWith('/files') && !pathname?.startsWith('/admin');
 
   return (
     <Sidebar className="group-data-[side=left]:border-r-0">
+      {/* Brand header */}
       <SidebarHeader>
         <SidebarMenu>
-          <div className="flex flex-row justify-between items-center">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  className="flex flex-row gap-2 items-center px-2 text-lg font-semibold hover:bg-muted rounded-md cursor-pointer"
-                >
-                  {currentMode}
-                  <ChevronDown className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuItem
-                  onClick={() => {
-                    setOpenMobile(false);
-                    router.push('/');
-                  }}
-                >
-                  Chatbot
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => {
-                    setOpenMobile(false);
-                    router.push('/files');
-                  }}
-                >
-                  Files
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => {
-                    setOpenMobile(false);
-                    router.push('/dashboard');
-                  }}
-                  className="flex items-center gap-2"
-                >
-                  <GraduationCap className="w-4 h-4 text-indigo-500" />
-                  EduAI Dashboard
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() => {
-                    router.push('/admin');
-                  }}
-                  className="flex items-center gap-2"
-                >
-                  <Server className="w-4 h-4 text-slate-500" />
-                  System Admin
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
+          <div className="flex items-center justify-between px-1 py-1">
+            <Link
+              href="/dashboard"
+              className="flex items-center gap-2 font-bold text-base hover:opacity-80 transition-opacity"
+              onClick={() => setOpenMobile(false)}
+            >
+              <div className="w-7 h-7 rounded-lg gradient-teal flex items-center justify-center flex-shrink-0">
+                <GraduationCap className="w-4 h-4 text-background" />
+              </div>
+              <span>AnveshAI</span>
+            </Link>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="ghost"
-                  type="button"
-                  className="p-2 h-fit"
+                  size="icon"
+                  className="h-7 w-7"
                   onClick={() => {
                     setOpenMobile(false);
                     router.push('/');
                     router.refresh();
                   }}
                 >
-                  <PlusIcon />
+                  <PlusIcon className="w-4 h-4" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent align="end">New Chat</TooltipContent>
+              <TooltipContent side="right">New Chat</TooltipContent>
             </Tooltip>
           </div>
         </SidebarMenu>
       </SidebarHeader>
+
       <SidebarContent>
-        <SidebarHistory user={user} />
+        {/* Main nav */}
+        <SidebarGroup>
+          <SidebarGroupLabel>Platform</SidebarGroupLabel>
+          <SidebarMenu>
+            {NAV_ITEMS.map(({ href, label, icon: Icon }) => (
+              <SidebarMenuItem key={href}>
+                <SidebarMenuButton
+                  asChild
+                  isActive={pathname === href || pathname?.startsWith(`${href}/`)}
+                  onClick={() => setOpenMobile(false)}
+                >
+                  <Link href={href} className="flex items-center gap-2">
+                    <Icon className="w-4 h-4" />
+                    {label}
+                    {pathname?.startsWith(href) && (
+                      <ChevronRight className="w-3 h-3 ml-auto text-muted-foreground" />
+                    )}
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+
+            {/* Personal AI Chat — secondary */}
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                asChild
+                isActive={isOnChat}
+                onClick={() => setOpenMobile(false)}
+              >
+                <Link href="/" className="flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4" />
+                  AI Chat
+                  <span className="ml-auto text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full font-medium">
+                    personal
+                  </span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroup>
+
+        {/* Chat history — only shown when on the chat pages */}
+        {isOnChat && <SidebarHistory user={user} />}
+
+        {/* Admin — only for platform admins */}
+        {user?.isAdmin && (
+          <SidebarGroup className="mt-auto">
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={pathname?.startsWith('/admin')}
+                  onClick={() => setOpenMobile(false)}
+                >
+                  <Link href="/admin" className="flex items-center gap-2 text-muted-foreground">
+                    <Settings2 className="w-4 h-4" />
+                    System Admin
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroup>
+        )}
       </SidebarContent>
-      <SidebarFooter>{user && <SidebarUserNav user={user} />}</SidebarFooter>
+
+      <SidebarFooter>
+        {user && <SidebarUserNav user={user} />}
+      </SidebarFooter>
     </Sidebar>
   );
 }

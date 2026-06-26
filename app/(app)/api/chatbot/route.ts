@@ -17,7 +17,7 @@ const createSchema = z.object({
   description: z.string().max(500).optional(),
   avatarEmoji: z.string().max(8).optional(),
   welcomeMessage: z.string().max(1000).optional(),
-  systemPrompt: z.string().max(5000).optional(),
+  systemPrompt: z.string().max(10000).optional(),
   modelId: z.string().optional(),
   themeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   isPublic: z.boolean().optional(),

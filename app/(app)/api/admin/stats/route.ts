@@ -1,4 +1,5 @@
 import { auth } from '@/app/(auth)/auth';
+import { getUser } from '@/lib/db/queries';
 import { db } from '@/lib/db';
 import {
   user,
@@ -11,12 +12,15 @@ import {
 } from '@/lib/db/schema';
 import { sql } from 'drizzle-orm';
 import { providerGroups, embeddingProviders } from '@/lib/ai/models';
+import { getEffectiveVectorDimension } from '@/lib/ai/embeddings';
 import fs from 'node:fs';
 import path from 'node:path';
 
 export async function GET() {
   const session = await auth();
-  if (!session?.user?.id) return new Response('Unauthorized', { status: 401 });
+  if (!session?.user?.email) return new Response('Unauthorized', { status: 401 });
+  const [me] = await getUser(session.user.email);
+  if (!me?.isAdmin) return new Response('Forbidden', { status: 403 });
 
   // Table row counts
   const tables = [
@@ -74,7 +78,7 @@ export async function GET() {
       ? `✓ ${process.env.LITELLM_BASE_URL}`
       : '✗ not set (direct provider mode)',
     vectorIndex: process.env.INDEX_NAME ?? 'document_embeddings',
-    vectorDimension: process.env.VECTOR_DIMENSION ?? '1536',
+    vectorDimension: String(getEffectiveVectorDimension()),
     embeddingModel: process.env.LITELLM_EMBEDDING_MODEL
       ?? process.env.HF_EMBEDDING_MODEL
       ?? (process.env.HF_API_KEY ? 'BAAI/bge-base-en-v1.5' : 'text-embedding-3-small'),

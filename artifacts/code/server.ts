@@ -15,7 +15,7 @@ export const codeDocumentHandler = createDocumentHandler<'code'>({
       prompt: title,
       schema: z.object({
         code: z.string(),
-      }),
+      }) as any,
     });
 
     for await (const delta of fullStream) {
@@ -23,7 +23,7 @@ export const codeDocumentHandler = createDocumentHandler<'code'>({
 
       if (type === 'object') {
         const { object } = delta;
-        const { code } = object;
+        const { code } = object as { code?: string };
 
         if (code) {
           dataStream.writeData({
@@ -47,7 +47,7 @@ export const codeDocumentHandler = createDocumentHandler<'code'>({
       prompt: description,
       schema: z.object({
         code: z.string(),
-      }),
+      }) as any,
     });
 
     for await (const delta of fullStream) {
@@ -55,7 +55,7 @@ export const codeDocumentHandler = createDocumentHandler<'code'>({
 
       if (type === 'object') {
         const { object } = delta;
-        const { code } = object;
+        const { code } = object as { code?: string };
 
         if (code) {
           dataStream.writeData({

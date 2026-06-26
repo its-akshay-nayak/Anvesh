@@ -229,7 +229,10 @@ export async function POST(request: Request) {
           sendReasoning: true,
         });
       },
-      onError: () => {
+      onError: (error) => {
+        if (error instanceof Error && error.message.startsWith('Unhandled chunk type:')) {
+          return '';
+        }
         return 'Oops, an error occurred!';
       },
     });
@@ -239,9 +242,12 @@ export async function POST(request: Request) {
     if (streamContext) {
       return new Response(
         await streamContext.resumableStream(streamId, () => stream),
+        { headers: { 'Content-Type': 'text/plain; charset=utf-8' } },
       );
     } else {
-      return new Response(stream);
+      return new Response(stream, {
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      });
     }
   } catch (_) {
     return new Response('An error occurred while processing your request!', {

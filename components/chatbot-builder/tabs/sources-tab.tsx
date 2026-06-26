@@ -1,12 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { DBChatbot, DBManagedFileType, DBCrawledSource } from '@/lib/db/schema';
+import useSWR from 'swr';
+import type { DBChatbot, DBManagedFileType, DBCrawledSource, DBFileFolder } from '@/lib/db/schema';
 import {
   Globe, FileText, Plus, Trash2, CheckCircle2, Clock,
   AlertCircle, Loader2, RefreshCw, ChevronDown, ChevronUp,
+  FolderIcon, CheckSquareIcon, SquareIcon,
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
+import { fetcher, cn } from '@/lib/utils';
+import { uploadManagedFile } from '@/lib/files/upload-client';
 
 interface Props {
   bot: DBChatbot;
@@ -83,11 +87,15 @@ function FileRow({
   linked,
   onToggle,
   toggling,
+  onRetryIndex,
+  retrying,
 }: {
   file: DBManagedFileType;
   linked: boolean;
   onToggle: () => void;
   toggling: boolean;
+  onRetryIndex?: () => void;
+  retrying?: boolean;
 }) {
   return (
     <div className="flex items-center gap-3 px-4 py-3 rounded-lg border hover:bg-muted/30 transition-colors">
@@ -98,13 +106,27 @@ function FileRow({
           <span className="text-xs text-muted-foreground">
             {formatDistanceToNow(new Date(file.uploadedAt), { addSuffix: true })}
           </span>
-          {file.isEmbedded ? (
+          {file.embeddingStatus === 'ready' || file.isEmbedded ? (
             <span className="inline-flex items-center gap-1 text-xs text-green-600">
               <CheckCircle2 className="w-3 h-3" /> Indexed
             </span>
+          ) : file.embeddingStatus === 'error' ? (
+            <span className="inline-flex items-center gap-1 text-xs text-red-600" title={file.embeddingError ?? undefined}>
+              <AlertCircle className="w-3 h-3" /> Index failed
+              {onRetryIndex && (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onRetryIndex(); }}
+                  disabled={retrying}
+                  className="ml-1 underline hover:no-underline disabled:opacity-50"
+                >
+                  Retry
+                </button>
+              )}
+            </span>
           ) : (
             <span className="inline-flex items-center gap-1 text-xs text-amber-600">
-              <Clock className="w-3 h-3" /> Indexing…
+              <Loader2 className="w-3 h-3 animate-spin" /> Indexing…
             </span>
           )}
         </div>
@@ -133,9 +155,21 @@ export function SourcesTab({ bot, allFiles }: Props) {
   const [showAddUrl, setShowAddUrl] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [crawlDepth, setCrawlDepth] = useState<CrawlDepth>(1);
+  const [includeInput, setIncludeInput] = useState('');
+  const [excludeInput, setExcludeInput] = useState('');
   const [crawlSubmitting, setCrawlSubmitting] = useState(false);
   const [crawlError, setCrawlError] = useState('');
   const [showUnlinked, setShowUnlinked] = useState(false);
+
+  // Folder filter & multi-select for library picker
+  const [libraryFolder, setLibraryFolder] = useState<string>('__ALL__');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkAdding, setBulkAdding] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+
+  const { data: folders } = useSWR<DBFileFolder[]>('/api/folders', fetcher);
 
   const fetchData = async () => {
     const [filesRes, crawlRes] = await Promise.all([
@@ -150,14 +184,40 @@ export function SourcesTab({ bot, allFiles }: Props) {
 
   useEffect(() => {
     fetchData().finally(() => setLoading(false));
-    // Poll every 8s while any source is in pending/crawling state
-    const interval = setInterval(() => {
-      if (crawledSources.some((s) => s.status === 'pending' || s.status === 'crawling')) {
-        fetchData();
-      }
-    }, 8000);
+    const indexing = allFiles.some(
+      (f) =>
+        linkedFileIds.has(f.id) &&
+        f.embeddingStatus !== 'ready' &&
+        f.embeddingStatus !== 'error' &&
+        !f.isEmbedded,
+    );
+    const crawling = crawledSources.some(
+      (s) => s.status === 'pending' || s.status === 'crawling',
+    );
+    if (!indexing && !crawling) return;
+    const interval = setInterval(() => fetchData(), 8000);
     return () => clearInterval(interval);
-  }, [bot.id, crawledSources.some((s) => s.status === 'pending' || s.status === 'crawling')]);
+  }, [bot.id, allFiles, linkedFileIds, crawledSources]);
+
+  const handleBotUpload = async (file: File) => {
+    setUploading(true);
+    setUploadError('');
+    try {
+      await uploadManagedFile({ file, chatbotId: bot.id });
+      await fetchData();
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Upload failed');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const retryIndex = async (fileId: string) => {
+    setRetryingId(fileId);
+    await fetch(`/api/files/${fileId}/reindex`, { method: 'POST' });
+    await fetchData();
+    setRetryingId(null);
+  };
 
   const toggleFile = async (fileId: string) => {
     const isLinked = linkedFileIds.has(fileId);
@@ -181,11 +241,19 @@ export function SourcesTab({ bot, allFiles }: Props) {
     if (!urlInput.trim()) { setCrawlError('Please enter a URL'); return; }
     try { new URL(urlInput); } catch { setCrawlError('Invalid URL — please include https://'); return; }
 
+    const toPatterns = (raw: string) =>
+      raw.split(',').map((s) => s.trim()).filter(Boolean);
+
     setCrawlSubmitting(true);
     const res = await fetch(`/api/chatbot/${bot.id}/crawl`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: urlInput.trim(), crawlDepth }),
+      body: JSON.stringify({
+        url: urlInput.trim(),
+        crawlDepth,
+        includePatterns: toPatterns(includeInput),
+        excludePatterns: toPatterns(excludeInput),
+      }),
     });
     setCrawlSubmitting(false);
 
@@ -198,6 +266,8 @@ export function SourcesTab({ bot, allFiles }: Props) {
     const newSource: DBCrawledSource = await res.json();
     setCrawledSources((prev) => [newSource, ...prev]);
     setUrlInput('');
+    setIncludeInput('');
+    setExcludeInput('');
     setShowAddUrl(false);
   };
 
@@ -206,6 +276,31 @@ export function SourcesTab({ bot, allFiles }: Props) {
     setCrawledSources((prev) => prev.filter((s) => s.id !== sourceId));
   };
 
+  const bulkAddSelected = async () => {
+    setBulkAdding(true);
+    await Promise.all(
+      [...selectedIds].map((fileId) =>
+        fetch(`/api/chatbot/${bot.id}/files`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileId }),
+        }),
+      ),
+    );
+    setLinkedFileIds((prev) => new Set([...prev, ...selectedIds]));
+    setSelectedIds(new Set());
+    setBulkAdding(false);
+  };
+
+  const linkedFiles = allFiles.filter((f) => linkedFileIds.has(f.id));
+  const unlinkedFiles = allFiles.filter((f) => !linkedFileIds.has(f.id));
+  const libraryFiles =
+    libraryFolder === '__ALL__' ? unlinkedFiles :
+    libraryFolder === '__NONE__' ? unlinkedFiles.filter((f) => !f.folderId) :
+    unlinkedFiles.filter((f) => f.folderId === libraryFolder);
+
+  const totalSources = linkedFiles.length + crawledSources.filter((s) => s.status === 'embedded').length;
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -213,10 +308,6 @@ export function SourcesTab({ bot, allFiles }: Props) {
       </div>
     );
   }
-
-  const linkedFiles = allFiles.filter((f) => linkedFileIds.has(f.id));
-  const unlinkedFiles = allFiles.filter((f) => !linkedFileIds.has(f.id));
-  const totalSources = linkedFiles.length + crawledSources.filter((s) => s.status === 'embedded').length;
 
   return (
     <div className="space-y-6">
@@ -245,8 +336,31 @@ export function SourcesTab({ bot, allFiles }: Props) {
             <Globe className="w-3.5 h-3.5" />
             {showAddUrl ? 'Cancel' : 'Add URL'}
           </button>
+          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium hover:bg-muted transition-colors cursor-pointer">
+            {uploading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FileText className="w-3.5 h-3.5" />
+            )}
+            Upload &amp; link
+            <input
+              type="file"
+              className="sr-only"
+              accept=".pdf,.docx,.pptx,.txt,.md,.csv,.json"
+              disabled={uploading}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleBotUpload(f);
+                e.target.value = '';
+              }}
+            />
+          </label>
         </div>
       </div>
+
+      {uploadError && (
+        <p className="text-sm text-red-600">{uploadError}</p>
+      )}
 
       {/* URL crawler input */}
       {showAddUrl && (
@@ -256,7 +370,7 @@ export function SourcesTab({ bot, allFiles }: Props) {
             Crawl a Website
           </h3>
           <p className="text-xs text-muted-foreground">
-            Enter any URL. EduAI will fetch the page content, extract readable text, and index it
+            Enter any URL. AnveshAI will fetch the page content, extract readable text, and index it
             as a knowledge source for your chatbot — no file upload needed.
           </p>
           <input
@@ -295,6 +409,40 @@ export function SourcesTab({ bot, allFiles }: Props) {
               </p>
             </div>
           </div>
+          {/* URL patterns */}
+          {crawlDepth > 1 && (
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <div>
+                <label htmlFor="crawl-include" className="text-xs font-medium block mb-1">
+                  Include paths <span className="text-muted-foreground">(optional)</span>
+                </label>
+                <input
+                  id="crawl-include"
+                  type="text"
+                  value={includeInput}
+                  onChange={(e) => setIncludeInput(e.target.value)}
+                  placeholder="/docs/*, /guides/*"
+                  className="w-full px-3 py-1.5 rounded-lg border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+                <p className="text-xs text-muted-foreground mt-1">Comma-separated glob patterns. Only matching URLs are crawled.</p>
+              </div>
+              <div>
+                <label htmlFor="crawl-exclude" className="text-xs font-medium block mb-1">
+                  Exclude paths <span className="text-muted-foreground">(optional)</span>
+                </label>
+                <input
+                  id="crawl-exclude"
+                  type="text"
+                  value={excludeInput}
+                  onChange={(e) => setExcludeInput(e.target.value)}
+                  placeholder="/blog/*, /pricing/*"
+                  className="w-full px-3 py-1.5 rounded-lg border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+                <p className="text-xs text-muted-foreground mt-1">Comma-separated. Matching URLs are skipped.</p>
+              </div>
+            </div>
+          )}
+
           {crawlError && (
             <p className="text-xs text-red-500">{crawlError}</p>
           )}
@@ -347,13 +495,15 @@ export function SourcesTab({ bot, allFiles }: Props) {
                 linked
                 onToggle={() => toggleFile(f.id)}
                 toggling={toggling === f.id}
+                onRetryIndex={() => retryIndex(f.id)}
+                retrying={retryingId === f.id}
               />
             ))}
           </div>
         )}
       </div>
 
-      {/* Unlinked files (collapsible) */}
+      {/* File Library Picker */}
       {unlinkedFiles.length > 0 && (
         <div>
           <button
@@ -365,16 +515,112 @@ export function SourcesTab({ bot, allFiles }: Props) {
             Add from File Library ({unlinkedFiles.length} available)
           </button>
           {showUnlinked && (
-            <div className="space-y-2 mt-2">
-              {unlinkedFiles.map((f) => (
-                <FileRow
-                  key={f.id}
-                  file={f}
-                  linked={false}
-                  onToggle={() => toggleFile(f.id)}
-                  toggling={toggling === f.id}
+            <div className="mt-3 rounded-xl border overflow-hidden">
+              {/* Folder filter tabs */}
+              <div className="flex items-center gap-1 px-3 py-2 bg-muted/30 border-b overflow-x-auto">
+                <FolderFilterTab
+                  label="All"
+                  count={unlinkedFiles.length}
+                  active={libraryFolder === '__ALL__'}
+                  onClick={() => setLibraryFolder('__ALL__')}
                 />
-              ))}
+                <FolderFilterTab
+                  label="Unsorted"
+                  count={unlinkedFiles.filter((f) => !f.folderId).length}
+                  active={libraryFolder === '__NONE__'}
+                  onClick={() => setLibraryFolder('__NONE__')}
+                />
+                {folders?.map((folder) => (
+                  <FolderFilterTab
+                    key={folder.id}
+                    label={folder.name}
+                    count={unlinkedFiles.filter((f) => f.folderId === folder.id).length}
+                    active={libraryFolder === folder.id}
+                    color={folder.color}
+                    onClick={() => setLibraryFolder(folder.id)}
+                  />
+                ))}
+              </div>
+
+              {/* Bulk-select toolbar */}
+              {libraryFiles.length > 0 && (
+                <div className="flex items-center justify-between px-3 py-1.5 bg-muted/10 border-b text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedIds.size === libraryFiles.length) {
+                        setSelectedIds(new Set());
+                      } else {
+                        setSelectedIds(new Set(libraryFiles.map((f) => f.id)));
+                      }
+                    }}
+                    className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    {selectedIds.size === libraryFiles.length && libraryFiles.length > 0 ? (
+                      <CheckSquareIcon className="w-3.5 h-3.5 text-indigo-500" />
+                    ) : (
+                      <SquareIcon className="w-3.5 h-3.5" />
+                    )}
+                    {selectedIds.size > 0
+                      ? `${selectedIds.size} selected`
+                      : 'Select all'}
+                  </button>
+                  {selectedIds.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={bulkAddSelected}
+                      disabled={bulkAdding}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-medium hover:bg-indigo-700 disabled:opacity-60 transition-colors"
+                    >
+                      {bulkAdding ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Plus className="w-3 h-3" />
+                      )}
+                      Add {selectedIds.size} file{selectedIds.size !== 1 ? 's' : ''}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* File rows with checkboxes */}
+              <div className="divide-y max-h-64 overflow-y-auto">
+                {libraryFiles.length === 0 ? (
+                  <p className="text-center text-sm text-muted-foreground py-6">
+                    No files in this folder.
+                  </p>
+                ) : (
+                  libraryFiles.map((f) => (
+                    <div key={f.id} className="flex items-center gap-2 px-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedIds((prev) => {
+                            const n = new Set(prev);
+                            n.has(f.id) ? n.delete(f.id) : n.add(f.id);
+                            return n;
+                          })
+                        }
+                        className="flex-shrink-0 p-1 text-muted-foreground hover:text-indigo-500 transition-colors"
+                      >
+                        {selectedIds.has(f.id) ? (
+                          <CheckSquareIcon className="w-4 h-4 text-indigo-500" />
+                        ) : (
+                          <SquareIcon className="w-4 h-4" />
+                        )}
+                      </button>
+                      <div className="flex-1 min-w-0">
+                        <FileRow
+                          file={f}
+                          linked={false}
+                          onToggle={() => toggleFile(f.id)}
+                          toggling={toggling === f.id}
+                        />
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -385,7 +631,7 @@ export function SourcesTab({ bot, allFiles }: Props) {
           <AlertCircle className="w-8 h-8 text-muted-foreground mx-auto mb-3" />
           <p className="text-sm font-medium mb-1">No knowledge sources yet</p>
           <p className="text-xs text-muted-foreground mb-4">
-            Add a URL to crawl, or upload files in the Files section.
+            Add a URL to crawl, or use <strong>Upload &amp; link</strong> to index a file for this bot.
           </p>
           <div className="flex justify-center gap-2">
             <button
@@ -407,5 +653,45 @@ export function SourcesTab({ bot, allFiles }: Props) {
         </div>
       )}
     </div>
+  );
+}
+
+function FolderFilterTab({
+  label,
+  count,
+  active,
+  color,
+  onClick,
+}: {
+  label: string;
+  count: number;
+  active: boolean;
+  color?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-colors shrink-0',
+        active
+          ? 'bg-indigo-600 text-white'
+          : 'hover:bg-muted text-muted-foreground',
+      )}
+    >
+      {color && (
+        <FolderIcon className="w-3 h-3" style={{ color }} />
+      )}
+      {label}
+      <span
+        className={cn(
+          'ml-0.5 px-1.5 py-0.5 rounded-full text-xs',
+          active ? 'bg-white/20' : 'bg-muted',
+        )}
+      >
+        {count}
+      </span>
+    </button>
   );
 }

@@ -1,0 +1,157 @@
+# AnveshAI LiteLLM proxy config — 100% open-source model stack
+#
+# Required env vars (set in .env.local — passed to the LiteLLM container):
+#   LITELLM_API_KEY               — shared secret between Next.js app and LiteLLM proxy
+#   GROQ_API_KEY                  — https://console.groq.com
+#   HF_API_KEY                    — https://huggingface.co/settings/tokens
+#   GOOGLE_GENERATIVE_AI_API_KEY  — optional fallback
+
+model_list:
+  # ══════════════════════════════════════════════════════════════════════════
+  #  OpenRouter — one key, 400+ models. ":free" suffix = zero cost.
+  #  Rate limit: 20 req/min, 200 req/day per free model
+  # ══════════════════════════════════════════════════════════════════════════
+
+  # Llama 4 Maverick — Meta's flagship MoE, free on OpenRouter
+  - model_name: openrouter/meta-llama/llama-4-maverick:free
+    litellm_params:
+      model: openrouter/meta-llama/llama-4-maverick:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # Qwen 3 235B — full 235B model, free on OpenRouter
+  - model_name: openrouter/qwen/qwen3-235b-a22b:free
+    litellm_params:
+      model: openrouter/qwen/qwen3-235b-a22b:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # NVIDIA Nemotron 253B — free on OpenRouter
+  - model_name: openrouter/nvidia/llama-3.1-nemotron-ultra-253b-v1:free
+    litellm_params:
+      model: openrouter/nvidia/llama-3.1-nemotron-ultra-253b-v1:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # DeepSeek R1 (full) — chain-of-thought reasoning, free on OpenRouter
+  - model_name: openrouter/deepseek/deepseek-r1:free
+    litellm_params:
+      model: openrouter/deepseek/deepseek-r1:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # Llama 4 Scout — fast MoE, free on OpenRouter
+  - model_name: openrouter/meta-llama/llama-4-scout:free
+    litellm_params:
+      model: openrouter/meta-llama/llama-4-scout:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # ── Groq: GPT-OSS 120B — OpenAI open-weight flagship, 500 tok/s ──────────
+  - model_name: groq/openai/gpt-oss-120b
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+
+  # ── Groq: GPT-OSS 20B — 1000 tok/s, fast background tasks ───────────────
+  - model_name: groq/openai/gpt-oss-20b
+    litellm_params:
+      model: groq/openai/gpt-oss-20b
+      api_key: os.environ/GROQ_API_KEY
+
+  # ── Groq: Llama 4 Scout — Meta's newest MoE, 750 tok/s ───────────────────
+  - model_name: groq/meta-llama/llama-4-scout-17b-16e-instruct
+    litellm_params:
+      model: groq/meta-llama/llama-4-scout-17b-16e-instruct
+      api_key: os.environ/GROQ_API_KEY
+
+  # ── Groq: LLaMA 3.3 70B — battle-tested, excellent instruction following ─
+  - model_name: groq/llama-3.3-70b-versatile
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+
+  # ── Groq: Qwen 3 32B — top coding & multilingual ─────────────────────────
+  - model_name: groq/qwen/qwen3-32b
+    litellm_params:
+      model: groq/qwen/qwen3-32b
+      api_key: os.environ/GROQ_API_KEY
+
+  # ── Groq: DeepSeek R1 — chain-of-thought reasoning ───────────────────────
+  - model_name: groq/deepseek-r1-distill-llama-70b
+    litellm_params:
+      model: groq/deepseek-r1-distill-llama-70b
+      api_key: os.environ/GROQ_API_KEY
+
+  # ── Groq: LLaMA 3.1 8B — 560 tok/s, real-time chat ─────────────────────
+  - model_name: groq/llama-3.1-8b-instant
+    litellm_params:
+      model: groq/llama-3.1-8b-instant
+      api_key: os.environ/GROQ_API_KEY
+
+  # ── Hugging Face Inference Providers — free chat (same HF_API_KEY) ─────────
+  - model_name: meta-llama/Llama-3.1-8B-Instruct
+    litellm_params:
+      model: huggingface/meta-llama/Llama-3.1-8B-Instruct
+      api_key: os.environ/HF_API_KEY
+
+  - model_name: meta-llama/Llama-3.3-70B-Instruct
+    litellm_params:
+      model: huggingface/meta-llama/Llama-3.3-70B-Instruct
+      api_key: os.environ/HF_API_KEY
+
+  - model_name: Qwen/Qwen2.5-7B-Instruct
+    litellm_params:
+      model: huggingface/Qwen/Qwen2.5-7B-Instruct
+      api_key: os.environ/HF_API_KEY
+
+  - model_name: Qwen/Qwen2.5-72B-Instruct
+    litellm_params:
+      model: huggingface/Qwen/Qwen2.5-72B-Instruct
+      api_key: os.environ/HF_API_KEY
+
+  # ── Google Gemini: fallback (set GOOGLE_GENERATIVE_AI_API_KEY) ───────────
+  - model_name: gemini/gemini-2.5-flash
+    litellm_params:
+      model: gemini/gemini-2.5-flash
+      api_key: os.environ/GOOGLE_GENERATIVE_AI_API_KEY
+
+  - model_name: gemini/gemini-3.5-flash
+    litellm_params:
+      model: gemini/gemini-3.5-flash
+      api_key: os.environ/GOOGLE_GENERATIVE_AI_API_KEY
+
+  # ── Embeddings: open-source via HuggingFace ──────────────────────────────
+  - model_name: Qwen/Qwen3-Embedding-0.6B
+    litellm_params:
+      model: huggingface/Qwen/Qwen3-Embedding-0.6B
+      api_key: os.environ/HF_API_KEY
+
+  - model_name: google/embeddinggemma-300m
+    litellm_params:
+      model: huggingface/google/embeddinggemma-300m
+      api_key: os.environ/HF_API_KEY
+
+  - model_name: BAAI/bge-base-en-v1.5
+    litellm_params:
+      model: huggingface/BAAI/bge-base-en-v1.5
+      api_key: os.environ/HF_API_KEY
+
+router_settings:
+  routing_strategy: simple-shuffle
+  num_retries: 3
+  timeout: 120
+  fallbacks:
+    # OpenRouter free models fall back to Groq for speed
+    - openrouter/meta-llama/llama-4-maverick:free:
+        - groq/openai/gpt-oss-120b
+        - groq/llama-3.3-70b-versatile
+        - gemini/gemini-2.5-flash
+    - groq/openai/gpt-oss-120b:
+        - groq/llama-3.3-70b-versatile
+        - gemini/gemini-2.5-flash
+    - groq/openai/gpt-oss-20b:
+        - groq/llama-3.1-8b-instant
+        - openrouter/meta-llama/llama-4-scout:free
+
+general_settings:
+  master_key: os.environ/LITELLM_API_KEY
+
+litellm_settings:
+  drop_params: true
+  set_verbose: false

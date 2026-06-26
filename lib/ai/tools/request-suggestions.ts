@@ -45,14 +45,19 @@ export const requestSuggestions = ({
           originalSentence: z.string().describe('The original sentence'),
           suggestedSentence: z.string().describe('The suggested sentence'),
           description: z.string().describe('The description of the suggestion'),
-        }),
+        }) as any,
       });
 
       for await (const element of elementStream) {
+        const { originalSentence, suggestedSentence, description } = element as {
+          originalSentence: string;
+          suggestedSentence: string;
+          description: string;
+        };
         const suggestion = {
-          originalText: element.originalSentence,
-          suggestedText: element.suggestedSentence,
-          description: element.description,
+          originalText: originalSentence,
+          suggestedText: suggestedSentence,
+          description: description,
           id: generateUUID(),
           documentId: documentId,
           isResolved: false,

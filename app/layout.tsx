@@ -7,9 +7,9 @@ import './globals.css';
 import { SessionProvider } from 'next-auth/react';
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://chat.vercel.ai'),
-  title: 'Next.js Chatbot Template',
-  description: 'Next.js chatbot template using the AI SDK.',
+  metadataBase: new URL('https://anveshai.vercel.app'),
+  title: 'AnveshAI — AI Course Assistants for Educators',
+  description: 'Build AI chatbots from your course materials and share them with students. Open-source, privacy-first, no student login required.',
 };
 
 export const viewport = {
@@ -73,8 +73,8 @@ export default async function RootLayout({
       <body className="antialiased">
         <ThemeProvider
           attribute="class"
-          defaultTheme="system"
-          enableSystem
+          defaultTheme="dark"
+          enableSystem={false}
           disableTransitionOnChange
         >
           <Toaster position="top-center" />

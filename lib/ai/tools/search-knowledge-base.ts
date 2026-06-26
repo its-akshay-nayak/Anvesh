@@ -1,65 +1,110 @@
-import { embed, tool } from 'ai';
-import { PgVector } from '@mastra/pg';
+import { tool } from 'ai';
 import { z } from 'zod';
 import type { Session } from 'next-auth';
 import type { DataStreamWriter } from 'ai';
-import { rerank } from '@mastra/rag';
-import { getEmbeddingModel } from '@/lib/ai/embeddings';
-import { resolveSmallModel } from '@/lib/ai/providers';
+import { buildRAGContext } from '@/lib/ai/rag-context';
+import type { LinkedFile } from '@/lib/ai/rag-context';
+import { getManagedFilesByUserId } from '@/lib/db/queries';
 
 interface SearchKnowledgeBaseProps {
   session: Session;
   dataStream: DataStreamWriter;
-  /** Optional: limit search to a specific set of file IDs (e.g. for a chatbot knowledge base) */
+  /** Limit search to specific file IDs (e.g. for a chatbot knowledge base) */
   fileIds?: string[];
+  /**
+   * Maximum total tokens of context to return.
+   * 0 or undefined = no limit.
+   */
+  maxContextTokens?: number;
 }
 
 export const searchKnowledgeBase = ({
   session,
   dataStream,
   fileIds,
+  maxContextTokens = 0,
 }: SearchKnowledgeBaseProps) =>
   tool({
-    description: 'Search the knowledge base for relevant information',
+    description:
+      'Search the knowledge base for relevant information from uploaded documents. ' +
+      'Use this when the user asks about something that might be in their private documents.',
     parameters: z.object({
-      query: z.string(),
+      query: z.string().describe('The search query to find relevant information'),
     }),
     execute: async ({ query }) => {
-      const { embedding } = await embed({
-        value: query,
-        model: getEmbeddingModel(),
-      });
+      // Resolve the file IDs to search — either scoped to a chatbot or all user files
+      let resolvedFileIds: string[] = fileIds ?? [];
+      let linkedFiles: LinkedFile[] = [];
 
-      const pgVector = new PgVector({
-        connectionString: process.env.POSTGRES_URL as string,
-      });
+      if (!fileIds || fileIds.length === 0) {
+        // Fall back to all files owned by this user
+        try {
+          const userFiles = await getManagedFilesByUserId(session.user.id);
+          resolvedFileIds = userFiles.filter((f) => f.isEmbedded).map((f) => f.id);
+          linkedFiles = userFiles.map((f) => ({
+            id: f.id,
+            name: f.name,
+            aiSummary: f.aiSummary,
+            blobUrl: f.blobUrl,
+          }));
+        } catch {
+          return {
+            error: 'Could not retrieve file list.',
+            contextText: '',
+            sources: [],
+            ragUsed: false,
+            fileManifest: '',
+          };
+        }
+      }
 
-      const filter =
-        fileIds && fileIds.length > 0
-          ? { fileId: fileIds }
-          : { userId: session.user.id };
+      const result = await buildRAGContext(
+        query,
+        resolvedFileIds,
+        linkedFiles,
+        maxContextTokens,
+      );
 
-      const results = await pgVector.query({
-        indexName: process.env.INDEX_NAME as string,
-        queryVector: embedding,
-        topK: 10,
-        filter,
-      });
-
-      const rerankedResults = await rerank(results, query, resolveSmallModel(), {
-        topK: 5,
-      });
-
-      for (const result of rerankedResults) {
+      // Write sources to the data stream so the UI can render citations
+      for (const src of result.sources) {
         dataStream.writeSource({
-          id: result.result.id,
-          url: result.result.metadata?.blobUrl,
-          title: result.result.metadata?.title,
+          id: src.id,
+          url: src.url,
+          title: src.title,
           sourceType: 'url',
-          providerMetadata: result.result.metadata,
+          ...(src.snippet ? { snippet: src.snippet } : {}),
+          ...(src.page ? { page: src.page } : {}),
+          ...(src.citationIndex ? { citationIndex: src.citationIndex } : {}),
         });
       }
 
-      return rerankedResults;
+      if (result.ragFailureNote) {
+        return {
+          error: result.ragFailureNote,
+          contextText: '',
+          sources: [],
+          ragUsed: false,
+          fileManifest: result.fileManifest,
+        };
+      }
+
+      if (!result.ragUsed) {
+        return {
+          message:
+            'No relevant content found in the knowledge base for this query. ' +
+            'The user may be asking about something not covered in their documents.',
+          contextText: '',
+          sources: [],
+          ragUsed: false,
+          fileManifest: result.fileManifest,
+        };
+      }
+
+      return {
+        contextText: result.contextText,
+        sources: result.sources,
+        ragUsed: true,
+        fileManifest: result.fileManifest,
+      };
     },
   });

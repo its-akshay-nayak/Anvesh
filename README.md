@@ -1,130 +1,354 @@
-# EduAI: Open-Source Educational AI Platform
+# AnveshAI
 
-**Let professors build custom AI course assistants. Let students learn without barriers.**
+**Open-source platform for building private, citation-aware AI course assistants.**
 
-EduAI is a fully open-source, production-ready platform where educators create private, knowledge-grounded AI chatbots from their course materials — and share them publicly with students via a simple link. No student login required. No data used to train AI models. Multilingual by default.
+Professors upload course materials, configure a chatbot, and share a single public link with students. Students chat instantly — no account required. Answers are grounded in your documents with inline citations. Conversations are private per browser tab.
 
-Built on [DocBank](https://github.com/KenjiPcx/DocBank) (Next.js · Vercel AI SDK · Mastra RAG · Inngest · pgvector), extended with an educator-first UX, open-source LLM support, web crawling, student study mode, and a zero-cost production stack.
+**Live demo:** [anveshai-nine.vercel.app](https://anveshai-nine.vercel.app)
 
-> **License: [Apache 2.0](./LICENSE)** — free to use, self-host, and modify.
-
-Upload your documents here
-
-![image](https://github.com/user-attachments/assets/531a91b7-f103-4a63-95dc-2e4c7484450e)
-
-Chat with them here + do all the things you can do with the Vercel AI chatbot
-
-![research assistant](https://github.com/user-attachments/assets/be1af794-28d7-47dd-a8b0-b84939acb25d)
-
-
-[![Star on GitHub](https://img.shields.io/github/stars/KenjiPcx/DocBank?style=social)](https://github.com/KenjiPcx/DocBank)
+> **License:** [Apache 2.0](./LICENSE)
 
 ---
 
-## Platform Highlights
+## Why AnveshAI?
 
-| Feature | Status |
+| For professors | For students |
 |---|---|
-| Shareable chatbot links — no student login | ✅ |
-| Professors write system prompts | ✅ |
-| Choice of open-source LLMs (Groq, Together AI, OpenRouter) | ✅ |
-| Files & web sources (with RAG crawling) stay private | ✅ |
-| Student Study Mode — personalized learning session | ✅ |
-| Multilingual — auto-detects student message language | ✅ |
-| Privacy notice + training opt-out on all AI calls | ✅ |
-| Self-hostable with $0/month free-tier stack | ✅ |
-| Apache 2.0 license — fully open source | ✅ |
+| Upload PDFs, DOCX, PPTX, CSV, URLs | Open a link and start asking questions |
+| Pick open-source LLMs (Groq, HuggingFace, OpenRouter) | No signup, no app install |
+| Crawl course websites into the knowledge base | Study Mode with focus, difficulty, and language |
+| Review conversations and analytics | Private chat per browser tab |
+| Admin approval for new educator accounts | Multilingual responses (auto-detected) |
+| Embed widget on any site | Citations link back to source documents |
 
 ---
 
 ## Features
 
-*   **Educator Dashboard**: Build and manage course chatbots, upload documents, crawl web pages, configure system prompts and model choices.
-*   **Student Study Mode**: Students visit `/c/[slug]/study` to configure their own focus area, difficulty, response style, and preferred language before starting a session — no login needed.
-*   **Privacy-First**: Student conversations are never used to train AI models. A clear privacy notice is shown in every chat. Supports `store: false` for OpenAI API calls.
-*   **Multilingual**: The AI auto-detects the language of each student message and responds in that language — no browser header required.
-*   **Open-Source LLM Stack**: Supports Groq (LLaMA 3, Mixtral), Together AI (LLaMA 3.1, Qwen2, DeepSeek), OpenRouter, Google Gemini, Anthropic Claude, and xAI Grok — all selectable per chatbot. Self-host via [LiteLLM](https://github.com/BerriAI/litellm) for a truly zero-cost stack.
-*   **Open-Source Embeddings**: HuggingFace Inference API (Qwen3-Embedding-0.6B, EmbeddingGemma-300m, BGE) with optional MRL dimension control.
-*   **Web Crawling**: Submit URLs to crawl and embed live web content into any chatbot's knowledge base.
-*   **Background Job Processing**: Inngest for document embedding, web crawling, and analytics rollups.
-*   **Modern Tech Stack**: Next.js (App Router) · Vercel AI SDK · Mastra RAG · pgvector · Inngest · Drizzle ORM · Tailwind CSS · shadcn/ui
+### Educator platform
+- **Chatbot builder** — name, slug, welcome message, system prompt, theme, conversation starters
+- **File manager** — folders, multi-file upload, large-file client upload (>4 MB via Vercel Blob)
+- **Web crawler** — ingest live URLs with deduplicated page tracking
+- **RAG pipeline** — pgvector semantic search, optional LLM rerank, token-budgeted context
+- **Citation-aware answers** — inline `[1]` markers + source cards with page snippets
+- **Analytics** — sessions, messages, response time, helpfulness ratings
+- **Admin panel** — approve/reject educator signups, platform health stats
+- **Evaluate tab** — test chatbot responses against your knowledge base before going live
 
-### Special Thanks To
+### Student experience
+- **Public chat** — `/c/[slug]` with streaming responses and source citations
+- **Study Mode** — `/c/[slug]/study` with configurable focus, style, difficulty, and language
+- **Private sessions** — each browser tab gets its own conversation (not shared with other students)
+- **Embed widget** — drop-in chat bubble via `public/widget.js`
 
-[Vercel's AI Chatbot](https://github.com/vercel/ai-chatbot) and [DocBank](https://github.com/KenjiPcx/DocBank) for the foundation this platform was built on.
+### AI stack (free-tier friendly)
+- **Chat:** Groq, HuggingFace Inference, OpenRouter (`:free` models), Google Gemini
+- **Embeddings:** HuggingFace (BGE, GTE), Jina, or LiteLLM proxy
+- **Optional gateway:** self-hosted [LiteLLM](https://github.com/BerriAI/litellm) on Railway
+- No paid OpenAI/Anthropic required to run in production
 
-## How It Works
+---
 
-1.  **Upload Documents**: Add your private documents (e.g., PDFs, TXT, DOCX - *please specify exact supported types*) to your knowledge base.
-2.  **Automated Processing**: Inngest triggers background jobs to parse, chunk, generate embeddings, and store them (e.g., in Supabase pgvector, Pinecone - *please specify*).
-3.  **Ask Questions**: Interact with the AI assistant.
-4.  **Intelligent Retrieval**: Mastra performs semantic search for relevant document chunks.
-5.  **Augmented Generation**: Retrieved context is passed to an LLM via the Vercel AI SDK for answers.
+## Architecture
 
-<!-- ## Deploy Your Own
+```mermaid
+flowchart TB
+  subgraph clients [Clients]
+    Prof[Professor Dashboard]
+    Student[Student Public Chat]
+  end
 
-Deploy your own version of DocBank to Vercel. You'll need to configure environment variables for your LLM, Inngest, Mastra, and database providers during setup. -->
+  subgraph vercel [Vercel — Next.js 15]
+    API[App Router API]
+    Auth[NextAuth.js]
+  end
 
-<!-- [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FYOUR_USERNAME%2FYOUR_REPOSITORY&env=OPENAI_API_KEY,INNGEST_EVENT_KEY,INNGEST_SIGNING_KEY,MASTRA_API_KEY,DATABASE_URL,NEXTAUTH_SECRET&envDescription=Required%20environment%20variables%20for%20Synapse%20AI.&project-name=synapse-ai-rag&repository-name=synapse-ai-rag&demo-title=Synapse%20AI%20RAG%20Service&demo-url=https%3A%2F%2Fyour-demo-url.vercel.app) -->
+  subgraph jobs [Background Jobs]
+    Inngest[Inngest]
+    Ingest[Document ingest]
+    Crawl[Web crawler]
+    Analytics[Analytics rollup]
+  end
 
-## Getting Started
+  subgraph data [Data]
+    Neon[(Postgres + pgvector)]
+    Blob[Vercel Blob]
+    Redis[(Upstash Redis)]
+  end
+
+  subgraph ai [AI Providers]
+    Groq[Groq]
+    HF[HuggingFace]
+    OR[OpenRouter]
+  end
+
+  Prof --> API
+  Student --> API
+  API --> Auth
+  API --> Neon
+  API --> Blob
+  API --> Redis
+  API --> Inngest
+  Inngest --> Ingest
+  Inngest --> Crawl
+  Ingest --> Neon
+  Crawl --> Neon
+  API --> Groq
+  API --> HF
+  API --> OR
+```
+
+**Request flow (student question):**
+1. Student message → embed query (HF/Groq/LiteLLM)
+2. pgvector similarity search over indexed chunks
+3. Optional rerank + token budget trim
+4. Stream LLM answer with `[1]` citations + source metadata
+5. Save message to student's private session in Postgres
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Framework | Next.js 15 (App Router), React 19, TypeScript |
+| AI | Vercel AI SDK, custom RAG in `lib/ai/rag-context.ts` |
+| Database | PostgreSQL (Neon), Drizzle ORM, pgvector |
+| Jobs | Inngest (ingest, crawl, analytics, embedding warmup) |
+| Auth | NextAuth.js v5 (email/password + Google OAuth) |
+| Storage | Vercel Blob |
+| Cache / rate limits | Upstash Redis (optional; in-memory fallback) |
+| UI | Tailwind CSS, shadcn/ui, Framer Motion |
+| Deploy | Vercel (app) + optional Railway (LiteLLM) |
+
+---
+
+## Project structure
+
+```
+app/
+  (dashboard)/          # Professor dashboard, chatbot builder, admin
+  (public)/c/[slug]/    # Public student chat + study mode
+  api/public/           # Public chat API (no professor auth)
+  api/inngest/          # Inngest webhook
+components/
+  chatbot-builder/      # Wizard, sources, analytics, embed tabs
+  public-chat/          # Student chat UI + citations
+  file-manager/         # Upload, folders, indexing status
+lib/
+  ai/                   # RAG, embeddings, providers, file parsers
+  chatbot/              # Student sessions, citation display
+  db/                   # Schema, queries, migrations
+src/inngest/            # Background job handlers
+scripts/                # Deploy, migrate, vector store init
+```
+
+---
+
+## Getting started (local)
 
 ### Prerequisites
 
-*   Node.js (e.g., v18.x or v20.x)
-*   npm/yarn/pnpm
-*   Vercel Account (for deployment)
-*   Inngest Account & relevant keys (Event Key, Signing Key for Cloud)
-*   Mastra setup (API key, specific configuration for your chosen backend/vector store)
-*   LLM Provider API Key (e.g., OpenAI)
-*   Database connection string (e.g., Supabase, Neon)
-*   Auth.js secret (`NEXTAUTH_SECRET`)
+- **Node.js 20+**
+- **pnpm 9+**
+- **PostgreSQL** with [pgvector](https://github.com/pgvector/pgvector) (Neon free tier works)
+- At least one AI key: `GROQ_API_KEY` or `HF_API_KEY` (both free)
 
-### Running Locally
+### 1. Clone and install
 
-1.  **Clone the Repository**:
-    ```bash
-    git clone https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git
-    cd YOUR_REPOSITORY
-    ```
-2.  **Install Dependencies**:
-    ```bash
-    pnpm install # Recommended
-    # or npm install / yarn install
-    ```
-3.  **Set Up Environment Variables**:
-    Copy `.env.example` to `.env.local` and fill in your credentials. **Do not commit `.env.local`!**
-4.  **Set Up DB**:
-    You can get most of the variables from Vercel, once you have your postgres url, uncomment the script in `scripts/init-vector-store` and run it to create a PG Vector Store, also run the drizzle migration scripts:
-    ```
-    pnpm db:generate
-    pnpm db:push
-    pnpm db:init-vector-store (you have to uncomment the code first, then comment it back when you're done)
-    ```
-4.  **Run Inngest Dev Server** (for local development with Inngest functions):
-    Open a new terminal and run:
-    ```bash
-    npx inngest-cli dev -u http://localhost:3000/api/inngest
-    ```
-5.  **Run the Next.js Development Server**:
-    ```bash
-    pnpm dev
-    ```
-    Your app should now be running on [http://localhost:3000](http://localhost:3000).
+```bash
+git clone https://github.com/its-akshay-nayak/Anvesh.git
+cd Anvesh
+pnpm install
+```
 
-## Customization
+### 2. Configure environment
 
-*   **LLMs**: Switch models via Vercel AI SDK configurations.
-*   **Embeddings**: Configure embedding models in your Mastra setup / document processing pipeline.
-*   **Vector Store**: Mastra is flexible; adapt its backend to your chosen vector database.
-*   **UI**: Modify components in `components/` and styles (Tailwind CSS).
+```bash
+cp .env.example .env.local
+```
+
+Minimum required variables:
+
+```env
+AUTH_SECRET=          # openssl rand -base64 32
+POSTGRES_URL=         # Neon / Supabase connection string
+GROQ_API_KEY=         # https://console.groq.com (free)
+# or
+HF_API_KEY=           # https://huggingface.co/settings/tokens (free)
+HF_EMBEDDING_MODEL=BAAI/bge-base-en-v1.5
+BLOB_READ_WRITE_TOKEN=  # Vercel Blob (for file uploads)
+```
+
+Optional but recommended:
+
+```env
+ADMIN_EMAILS=you@university.edu     # auto-admin on login
+GOOGLE_CLIENT_ID=                     # Google OAuth
+GOOGLE_CLIENT_SECRET=
+REDIS_URL=                            # Upstash for rate limits
+INNGEST_EVENT_KEY=                    # production Inngest
+INNGEST_SIGNING_KEY=
+```
+
+### 3. Database setup
+
+Migrations run automatically on `pnpm build`. For local dev:
+
+```bash
+pnpm db:migrate
+pnpm db:init-vector-store
+```
+
+### 4. Run dev servers
+
+**Terminal 1 — Next.js:**
+```bash
+pnpm dev
+```
+
+**Terminal 2 — Inngest (background jobs):**
+```bash
+pnpm inngest:dev
+```
+
+Open [http://localhost:3000](http://localhost:3000), register an account, and create your first chatbot.
+
+> The first registered user becomes platform admin automatically. Additional educators require admin approval unless listed in `ADMIN_EMAILS`.
+
+---
+
+## Production deployment
+
+### Quick deploy (Vercel only)
+
+Uses Groq + HuggingFace directly — no Railway needed.
+
+```bash
+pnpm exec vercel login
+pnpm deploy:vercel
+```
+
+The deploy script syncs env vars from `.env.local` to Vercel and runs migrations on build.
+
+### Full deploy (Vercel + LiteLLM on Railway)
+
+```bash
+pnpm deploy:all
+# or step by step:
+pnpm deploy:litellm   # Railway — AI gateway
+pnpm deploy:vercel    # Vercel — Next.js app
+```
+
+### Post-deploy checklist
+
+1. **Migrations** — verify build log shows `✅ Migrations OK` and `Migrations completed`
+2. **Vector store** — run once locally against production DB:
+   ```bash
+   pnpm db:init-vector-store
+   ```
+3. **Inngest** — sync at [app.inngest.com](https://app.inngest.com) → Apps → `https://YOUR_APP.vercel.app/api/inngest`
+4. **Google OAuth** — add redirect URI in Google Cloud Console:
+   ```
+   https://YOUR_APP.vercel.app/api/auth/callback/google
+   ```
+5. **AUTH_URL** — must match your canonical domain (e.g. `https://anveshai-nine.vercel.app`)
+
+---
+
+## Supported file types
+
+| Type | Extensions |
+|---|---|
+| PDF | `.pdf` |
+| Word | `.docx`, `.doc` |
+| PowerPoint | `.pptx` |
+| Plain text | `.txt`, `.md`, `.csv`, `.json` |
+| Web | Any public URL (crawled via Inngest) |
+
+Large files (>4 MB) use client-side upload to Vercel Blob, then background indexing via Inngest.
+
+---
+
+## Environment variables reference
+
+See [`.env.example`](./.env.example) for the full list with comments. Key groups:
+
+| Group | Variables |
+|---|---|
+| Auth | `AUTH_SECRET`, `AUTH_URL`, `ADMIN_EMAILS`, `GOOGLE_CLIENT_*` |
+| Database | `POSTGRES_URL`, `INDEX_NAME`, `VECTOR_DIMENSION` |
+| Storage | `BLOB_READ_WRITE_TOKEN` |
+| Chat AI | `GROQ_API_KEY`, `HF_API_KEY`, `OPENROUTER_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` |
+| Embeddings | `HF_EMBEDDING_MODEL`, `JINA_API_KEY`, `VECTOR_DIMENSION` |
+| LiteLLM (optional) | `LITELLM_BASE_URL`, `LITELLM_API_KEY`, `LITELLM_*_MODEL` |
+| Jobs | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY` |
+| Cache | `REDIS_URL` |
+
+---
+
+## Admin & user approval
+
+New educator registrations require admin approval before they can create chatbots.
+
+- First user on a fresh install → auto-approved + admin
+- `ADMIN_EMAILS=email@domain.com` → always approved + admin
+- Pending users see `/pending` until approved
+- Admins approve via **System** in the dashboard header
+
+---
+
+## Student privacy
+
+- Students do **not** need accounts
+- Each browser **tab** gets a unique session token (`sessionStorage`)
+- Chat history is scoped to `(chatbot, session token)` in the database
+- Students cannot see each other's conversations
+- Professors can review all sessions in the **Conversations** tab
+- Footer notice: data is not used to train AI models
+
+---
+
+## Scripts
+
+| Command | Description |
+|---|---|
+| `pnpm dev` | Start Next.js dev server |
+| `pnpm inngest:dev` | Start local Inngest dev server |
+| `pnpm build` | Verify migrations → migrate → build |
+| `pnpm db:migrate` | Run Drizzle migrations |
+| `pnpm db:init-vector-store` | Create pgvector index |
+| `pnpm db:studio` | Open Drizzle Studio |
+| `pnpm deploy:vercel` | Deploy app to Vercel production |
+| `pnpm deploy:litellm` | Deploy LiteLLM to Railway |
+| `pnpm deploy:all` | Full production deploy |
+| `pnpm test:backend` | Smoke-test DB + AI providers |
+
+---
 
 ## Contributing
 
-Contributions are welcome! Please follow standard fork, branch, commit, and PR practices.
+Contributions are welcome. Please open an issue before large changes.
+
+1. Fork the repo
+2. Create a feature branch
+3. Make your changes
+4. Run `pnpm lint` and `pnpm build`
+5. Open a pull request
+
+---
+
+## Acknowledgments
+
+AnveshAI is built on top of:
+
+- [DocBank](https://github.com/KenjiPcx/DocBank) — document RAG foundation
+- [Vercel AI Chatbot](https://github.com/vercel/ai-chatbot) — Next.js + AI SDK template
+- [Mastra](https://mastra.ai) — RAG utilities
+- [Inngest](https://inngest.com) — background job orchestration
+
+---
 
 ## License
 
-Licensed under the MIT License. See `LICENSE.txt`.
-
----
+Licensed under the [Apache License 2.0](./LICENSE).

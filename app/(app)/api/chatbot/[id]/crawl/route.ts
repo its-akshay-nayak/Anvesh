@@ -11,6 +11,8 @@ import { z } from 'zod';
 const crawlSchema = z.object({
   url: z.string().url('Must be a valid URL'),
   crawlDepth: z.number().int().min(1).max(3).optional().default(1),
+  includePatterns: z.array(z.string()).max(10).optional().default([]),
+  excludePatterns: z.array(z.string()).max(10).optional().default([]),
 });
 
 export async function GET(
@@ -53,7 +55,7 @@ export async function POST(
     return Response.json({ errors: parsed.error.flatten() }, { status: 422 });
   }
 
-  const { url, crawlDepth } = parsed.data;
+  const { url, crawlDepth, includePatterns, excludePatterns } = parsed.data;
 
   const source = await createCrawledSource({
     chatbotId: id,
@@ -75,6 +77,8 @@ export async function POST(
       userId: session.user.id,
       url,
       crawlDepth,
+      includePatterns,
+      excludePatterns,
     },
   });
 

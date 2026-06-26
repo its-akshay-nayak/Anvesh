@@ -2,8 +2,15 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, ChevronRight, Loader2, Plus, X } from 'lucide-react';
+import { Check, ChevronRight, Loader2, Plus, X, RotateCcw } from 'lucide-react';
 import { ModelPicker } from './model-picker';
+import {
+  buildDefaultWelcomeMessage,
+  buildDefaultSystemPrompt,
+  DEFAULT_CONVERSATION_STARTERS,
+  isDefaultWelcomeMessage,
+  isDefaultSystemPrompt,
+} from '@/lib/chatbot/defaults';
 
 const EMOJIS = ['🤖', '📚', '🎓', '💡', '🔬', '🧪', '📐', '🌍', '💻', '🎨', '🏛️', '🔭'];
 const COLORS = [
@@ -42,11 +49,11 @@ export function ChatbotWizard() {
     description: '',
     avatarEmoji: '🤖',
     themeColor: '#6366f1',
-    welcomeMessage: 'Hi! Ask me anything about this course.',
-    systemPrompt: '',
+    welcomeMessage: buildDefaultWelcomeMessage('your course'),
+    systemPrompt: buildDefaultSystemPrompt('your course assistant', ''),
     isPublic: true,
-    conversationStarters: [''] as string[],
-    modelId: 'chat-model',
+    conversationStarters: [...DEFAULT_CONVERSATION_STARTERS],
+    modelId: 'groq-llama3-70b',
   });
 
   const set = (key: string, value: unknown) => setForm((f) => ({ ...f, [key]: value }));
@@ -60,10 +67,20 @@ export function ChatbotWizard() {
       .slice(0, 50);
 
   const updateName = (v: string) => {
-    set('name', v);
-    if (!form.slug || form.slug === autoSlug(form.name)) {
-      set('slug', autoSlug(v));
-    }
+    setForm((f) => {
+      const next = { ...f, name: v };
+      if (!f.slug || f.slug === autoSlug(f.name)) {
+        next.slug = autoSlug(v);
+      }
+      // Keep prefilled prompts in sync until the user edits them
+      if (isDefaultWelcomeMessage(f.welcomeMessage, f.name || 'your course')) {
+        next.welcomeMessage = buildDefaultWelcomeMessage(v || 'your course');
+      }
+      if (isDefaultSystemPrompt(f.systemPrompt, f.name || 'your course assistant', f.description)) {
+        next.systemPrompt = buildDefaultSystemPrompt(v || 'your course assistant', f.description);
+      }
+      return next;
+    });
   };
 
   const addStarter = () => {
@@ -222,28 +239,57 @@ export function ChatbotWizard() {
       {step === 2 && (
         <div className="space-y-6">
           <div>
-            <label htmlFor="wiz-welcome" className="block text-sm font-medium mb-1.5">Welcome Message</label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="wiz-welcome" className="block text-sm font-medium">
+                Welcome Message
+              </label>
+              <button
+                type="button"
+                onClick={() => set('welcomeMessage', buildDefaultWelcomeMessage(form.name || 'your course'))}
+                className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-700"
+              >
+                <RotateCcw className="w-3 h-3" /> Reset template
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground mb-2">
+              Shown to students when they open the chat. Edit freely — add your course name, tone, or rules.
+            </p>
             <textarea
               id="wiz-welcome"
               value={form.welcomeMessage}
               onChange={(e) => set('welcomeMessage', e.target.value)}
-              rows={2}
-              className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+              rows={8}
+              className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y min-h-[140px]"
             />
           </div>
 
           <div>
-            <label htmlFor="wiz-prompt" className="block text-sm font-medium mb-1.5">
-              System Prompt
-              <span className="text-muted-foreground font-normal ml-1">(optional)</span>
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="wiz-prompt" className="block text-sm font-medium">
+                System Prompt
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  set(
+                    'systemPrompt',
+                    buildDefaultSystemPrompt(form.name || 'your course assistant', form.description),
+                  )
+                }
+                className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-700"
+              >
+                <RotateCcw className="w-3 h-3" /> Reset template
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground mb-2">
+              Instructions that shape how the AI responds — tone, citation rules, academic integrity, language behavior.
+            </p>
             <textarea
               id="wiz-prompt"
               value={form.systemPrompt}
               onChange={(e) => set('systemPrompt', e.target.value)}
-              placeholder="You are a helpful TA for Introduction to Biology. Be encouraging, cite sources..."
-              rows={4}
-              className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none font-mono"
+              rows={14}
+              className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y min-h-[240px] font-mono leading-relaxed"
             />
           </div>
 
@@ -286,7 +332,7 @@ export function ChatbotWizard() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-1.5">AI Model</label>
+            <p className="block text-sm font-medium mb-1.5">AI Model</p>
             <p className="text-xs text-muted-foreground mb-2">
               Open-source models (Groq, Ollama) are free or local — configure API keys in <code className="bg-muted px-0.5 rounded">.env</code>.
             </p>

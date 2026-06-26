@@ -14,22 +14,16 @@ interface Props {
 }
 
 const PROVIDER_BG: Record<ModelProvider, string> = {
-  xai: 'from-purple-500/10 to-indigo-500/10 border-purple-200',
-  openai: 'from-green-500/10 to-emerald-500/10 border-green-200',
+  openrouter: 'from-violet-500/10 to-indigo-500/10 border-violet-200',
+  huggingface: 'from-yellow-500/10 to-amber-500/10 border-yellow-200',
   groq: 'from-orange-500/10 to-amber-500/10 border-orange-200',
-  together: 'from-cyan-500/10 to-teal-500/10 border-cyan-200',
-  openrouter: 'from-violet-500/10 to-purple-500/10 border-violet-200',
-  anthropic: 'from-rose-500/10 to-pink-500/10 border-rose-200',
   google: 'from-blue-500/10 to-sky-500/10 border-blue-200',
 };
 
 const PROVIDER_BADGE: Record<ModelProvider, string> = {
-  xai: 'bg-purple-100 text-purple-700',
-  openai: 'bg-green-100 text-green-700',
-  groq: 'bg-orange-100 text-orange-700',
-  together: 'bg-cyan-100 text-cyan-700',
   openrouter: 'bg-violet-100 text-violet-700',
-  anthropic: 'bg-rose-100 text-rose-700',
+  huggingface: 'bg-yellow-100 text-yellow-800',
+  groq: 'bg-orange-100 text-orange-700',
   google: 'bg-blue-100 text-blue-700',
 };
 
@@ -201,7 +195,7 @@ export function ModelPicker({ value, onChange, availableIds }: Props) {
           ))}
         </div>
         <p className="text-xs text-muted-foreground">
-          💡 <strong>Free tier:</strong> Groq (LLaMA 3) + Google Gemini Flash are both free to start
+          💡 <strong>Recommended:</strong> Set <code className="bg-muted px-0.5 rounded">OPENROUTER_API_KEY</code> for Llama 4 Maverick, Qwen 3 235B, NVIDIA 253B — all free
         </p>
       </div>
 

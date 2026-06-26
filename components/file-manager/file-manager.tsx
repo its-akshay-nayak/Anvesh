@@ -1,283 +1,211 @@
 'use client';
 
-import React, { useMemo, useState, useCallback } from 'react';
+import React, {
+  useMemo,
+  useState,
+  useCallback,
+  useEffect,
+} from 'react';
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import Link from 'next/link';
 import {
   PlusIcon,
   FileTextIcon,
-  FilterIcon,
+  Loader2Icon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  Loader2Icon,
-  XIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  FolderPlusIcon,
+  FilesIcon,
+  UploadCloudIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  Trash2Icon,
   CheckIcon,
-  ChevronsUpDownIcon,
+  XIcon,
+  MoveIcon,
+  ArrowLeftIcon,
 } from 'lucide-react';
-import type { DBManagedFileType } from '@/lib/db/schema';
+import type { DBManagedFileType, DBFileFolder } from '@/lib/db/schema';
 import { FileUploadModal } from '@/components/file-manager/file-upload-modal';
 import { fetcher, cn } from '@/lib/utils';
 import FileListItem from '@/components/file-manager/file-list-item';
 import type { Realtime } from '@inngest/realtime';
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandSeparator,
-} from '@/components/ui/command';
-import { Badge } from '@/components/ui/badge';
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
-interface MultiSelectTagsProps {
-  allTags: string[] | undefined;
-  selectedTags: string[];
-  onChange: (selected: string[]) => void;
-  isLoading?: boolean;
-  hasError?: boolean;
-  placeholder?: string;
-  className?: string;
-}
+const FOLDER_COLORS = [
+  '#6366f1',
+  '#0ea5e9',
+  '#10b981',
+  '#f59e0b',
+  '#ef4444',
+  '#8b5cf6',
+  '#ec4899',
+  '#14b8a6',
+];
 
-const MultiSelectTags: React.FC<MultiSelectTagsProps> = ({
-  allTags = [],
-  selectedTags,
-  onChange,
-  isLoading,
-  hasError,
-  placeholder = 'Select tags...',
-  className,
-}) => {
-  const [open, setOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-
-  const handleSelect = (tag: string) => {
-    const newSelectedTags = selectedTags.includes(tag)
-      ? selectedTags.filter((t) => t !== tag)
-      : [...selectedTags, tag];
-    onChange(newSelectedTags);
-  };
-
-  const handleRemoveTag = (tagToRemove: string) => {
-    onChange(selectedTags.filter((tag) => tag !== tagToRemove));
-  };
-
-  const filteredTags = allTags.filter((tag) =>
-    tag.toLowerCase().includes(searchTerm.toLowerCase()),
-  );
-
-  const triggerText = () => {
-    if (isLoading) return 'Loading tags...';
-    if (hasError) return 'Error loading tags';
-    if (selectedTags.length === 0) return placeholder;
-    return null; // Badges will be shown
-  };
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          role="combobox"
-          aria-expanded={open}
-          className={cn(
-            'w-full justify-start text-left font-normal h-10 px-3 py-2 text-sm',
-            'border border-gray-300 dark:border-gray-600 rounded-md shadow-sm',
-            'bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100',
-            'focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500',
-            !selectedTags.length && 'text-gray-500 dark:text-gray-400',
-            className,
-          )}
-          disabled={isLoading || hasError}
-          onClick={() => setOpen(!open)}
-        >
-          <div className="flex items-center w-full">
-            <ChevronsUpDownIcon className="mr-2 h-4 w-4 shrink-0 opacity-50" />
-            <div className="flex flex-wrap gap-1 items-center flex-grow">
-              {selectedTags.length > 0
-                ? selectedTags.map((tag) => (
-                    <Badge
-                      variant="secondary"
-                      key={tag}
-                      className="mr-1"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleRemoveTag(tag);
-                      }}
-                    >
-                      {tag}
-                      <XIcon className="ml-1 h-3 w-3 cursor-pointer" />
-                    </Badge>
-                  ))
-                : triggerText() && (
-                    <span className="truncate">{triggerText()}</span>
-                  )}
-            </div>
-          </div>
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-[--trigger-width] p-0">
-        <Command>
-          <CommandInput
-            placeholder="Search tags..."
-            value={searchTerm}
-            onValueChange={setSearchTerm}
-          />
-          <CommandList>
-            <CommandEmpty>
-              {isLoading
-                ? 'Loading...'
-                : hasError
-                  ? 'Error fetching tags'
-                  : 'No tags found.'}
-            </CommandEmpty>
-            <CommandGroup>
-              {filteredTags.map((tag) => (
-                <CommandItem
-                  key={tag}
-                  value={tag}
-                  onSelect={() => {
-                    handleSelect(tag);
-                    // Optionally keep popover open: setOpen(true);
-                  }}
-                >
-                  <CheckIcon
-                    className={`mr-2 h-4 w-4 ${
-                      selectedTags.includes(tag) ? 'opacity-100' : 'opacity-0'
-                    }`}
-                  />
-                  {tag}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            {selectedTags.length > 0 && (
-              <>
-                <CommandSeparator />
-                <CommandGroup>
-                  <CommandItem
-                    onSelect={() => onChange([])} // Clear all
-                    className="justify-center text-center text-sm text-muted-foreground cursor-pointer"
-                  >
-                    Clear selected tags
-                  </CommandItem>
-                </CommandGroup>
-              </>
-            )}
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
-  );
-};
+const ALL_FILES = '__ALL__';
+const NO_FOLDER = '__NONE__';
 
 interface FileManagerProps {
-  token: Realtime.Subscribe.Token;
+  token: Realtime.Subscribe.Token | null;
 }
 
 export default function FileManager({ token }: FileManagerProps) {
   const router = useRouter();
+
+  // ── Selected folder filter ─────────────────────────────────────────────────
+  const [selectedFolder, setSelectedFolder] = useState<string>(ALL_FILES);
+
+  // ── Upload ─────────────────────────────────────────────────────────────────
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [droppedFiles, setDroppedFiles] = useState<File[]>([]);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [dragCounter, setDragCounter] = useState(0);
+
+  // ── Pagination ─────────────────────────────────────────────────────────────
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const itemsPerPage = 12;
 
-  // State for dropdown selections
-  const [currentSelectedTags, setCurrentSelectedTags] = useState<string[]>([]);
-  const [currentSortBy, setCurrentSortBy] = useState('Date Uploaded (Newest)');
+  // ── Sort ───────────────────────────────────────────────────────────────────
+  const [sortBy, setSortBy] = useState('newest');
 
-  // State for applied filters
-  const [appliedTags, setAppliedTags] = useState<string[]>([]);
-  const [appliedSortBy, setAppliedSortBy] = useState('Date Uploaded (Newest)');
+  // ── Folder drag state ──────────────────────────────────────────────────────
+  const [draggingFileId, setDraggingFileId] = useState<string | null>(null);
+  const [dropTargetFolder, setDropTargetFolder] = useState<string | null>(null);
 
-  // Fetch files using SWR
+  // ── New / Edit folder dialog ───────────────────────────────────────────────
+  const [folderDialog, setFolderDialog] = useState<{
+    open: boolean;
+    mode: 'create' | 'rename';
+    folderId?: string;
+    name: string;
+    color: string;
+  }>({ open: false, mode: 'create', name: '', color: FOLDER_COLORS[0] });
+
+  // ── Move file dialog ───────────────────────────────────────────────────────
+  const [moveDialog, setMoveDialog] = useState<{
+    open: boolean;
+    fileId: string;
+    fileName: string;
+    currentFolderId: string | null;
+  } | null>(null);
+
+  // ── Data fetching ──────────────────────────────────────────────────────────
   const {
     data: files,
     error: filesError,
     mutate: mutateFiles,
-  } = useSWR<DBManagedFileType[]>('/api/files', fetcher);
+  } = useSWR<DBManagedFileType[]>('/api/files', fetcher, {
+    // Auto-refresh every 5s while any file is still being processed
+    refreshInterval: (data) => (data?.some((f) => !f.isEmbedded) ? 5000 : 0),
+  });
 
-  // Fetch tags using SWR
-  const { data: tagsData, error: tagsError } = useSWR<string[]>(
-    '/api/tags',
-    fetcher,
-  );
+  const {
+    data: folders,
+    error: foldersError,
+    mutate: mutateFolders,
+  } = useSWR<DBFileFolder[]>('/api/folders', fetcher);
 
-  const isLoadingFiles = !files && !filesError;
-  const isLoadingTags = !tagsData && !tagsError;
-  const isLoading = isLoadingFiles || isLoadingTags;
+  const isLoading = (!files && !filesError) || (!folders && !foldersError);
 
-  const filteredAndSortedFiles = useMemo(() => {
+  // ── File counts per folder ─────────────────────────────────────────────────
+  const folderCounts = useMemo(() => {
+    if (!files) return {} as Record<string, number>;
+    const counts: Record<string, number> = { [NO_FOLDER]: 0 };
+    for (const f of files) {
+      if (f.folderId) {
+        counts[f.folderId] = (counts[f.folderId] ?? 0) + 1;
+      } else {
+        counts[NO_FOLDER]++;
+      }
+    }
+    return counts;
+  }, [files]);
+
+  // ── Filtered + sorted files ────────────────────────────────────────────────
+  const visibleFiles = useMemo(() => {
     if (!files) return [];
-    let processedFiles = [...files];
+    let list = [...files];
 
-    // Apply tag filter
-    if (appliedTags.length > 0) {
-      processedFiles = processedFiles.filter(
-        (file) =>
-          file.tags && appliedTags.some((tag) => file.tags?.includes(tag)),
-      );
+    if (selectedFolder === NO_FOLDER) {
+      list = list.filter((f) => !f.folderId);
+    } else if (selectedFolder !== ALL_FILES) {
+      list = list.filter((f) => f.folderId === selectedFolder);
     }
 
-    // Apply sorting
-    // Assuming file has: name: string, uploadedAt: Date, size: number
-    switch (appliedSortBy) {
-      case 'Date Uploaded (Newest)':
-        processedFiles.sort(
+    switch (sortBy) {
+      case 'newest':
+        list.sort(
           (a, b) =>
             new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime(),
         );
         break;
-      case 'Date Uploaded (Oldest)':
-        processedFiles.sort(
+      case 'oldest':
+        list.sort(
           (a, b) =>
             new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime(),
         );
         break;
-      case 'Name (A-Z)':
-        processedFiles.sort((a, b) => a.name.localeCompare(b.name));
+      case 'name-asc':
+        list.sort((a, b) => a.name.localeCompare(b.name));
         break;
-      case 'Name (Z-A)':
-        processedFiles.sort((a, b) => b.name.localeCompare(a.name));
+      case 'name-desc':
+        list.sort((a, b) => b.name.localeCompare(a.name));
         break;
-      case 'Size (Largest)':
-        processedFiles.sort((a, b) => b.size - a.size);
+      case 'size-desc':
+        list.sort((a, b) => b.size - a.size);
         break;
-      case 'Size (Smallest)':
-        processedFiles.sort((a, b) => a.size - b.size);
-        break;
-      default:
+      case 'size-asc':
+        list.sort((a, b) => a.size - b.size);
         break;
     }
+    return list;
+  }, [files, selectedFolder, sortBy]);
 
-    return processedFiles;
-  }, [files, appliedTags, appliedSortBy]);
+  const totalPages = Math.max(1, Math.ceil(visibleFiles.length / itemsPerPage));
+  const paginatedFiles = visibleFiles.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage,
+  );
 
-  const paginatedFiles = useMemo(() => {
-    if (!filteredAndSortedFiles) return [];
-    const startIndex = (currentPage - 1) * itemsPerPage;
-    return filteredAndSortedFiles.slice(startIndex, startIndex + itemsPerPage);
-  }, [filteredAndSortedFiles, currentPage, itemsPerPage]);
+  const pendingCount = useMemo(
+    () => files?.filter((f) => !f.isEmbedded).length ?? 0,
+    [files],
+  );
 
-  const totalPages = useMemo(() => {
-    if (!filteredAndSortedFiles) return 1;
-    return Math.ceil(filteredAndSortedFiles.length / itemsPerPage);
-  }, [filteredAndSortedFiles, itemsPerPage]);
+  // Reset page when folder or sort changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedFolder, sortBy]);
 
-  const handleFileClick = (fileId: string) => {
-    router.push(`/files/${fileId}`);
-  };
-
+  // ── Handlers ───────────────────────────────────────────────────────────────
   const handleUploadSuccess = useCallback(
-    (uploadedFileId: string) => {
-      console.log('File uploaded successfully:', uploadedFileId);
+    (_fileId: string) => {
       setIsUploadModalOpen(false);
-      // Refresh files list
       mutateFiles();
     },
     [mutateFiles],
@@ -285,152 +213,626 @@ export default function FileManager({ token }: FileManagerProps) {
 
   const handleDeleteFile = useCallback(
     async (fileId: string) => {
-      const response = await fetch('/api/files', {
+      await fetch('/api/files', {
         method: 'DELETE',
         body: JSON.stringify({ id: fileId }),
       });
-      const deletedFile = await response.json();
-      console.log('Deleted file:', deletedFile);
-
-      if (deletedFile) {
-        // Refresh the files list
-        mutateFiles();
-      } else {
-        console.error('Error deleting file');
-      }
+      mutateFiles();
     },
     [mutateFiles],
   );
 
-  const handleApplyFilters = () => {
-    setAppliedTags(currentSelectedTags);
-    setAppliedSortBy(currentSortBy);
-    setCurrentPage(1); // Reset to first page when filters change
+  // ── Folder CRUD ────────────────────────────────────────────────────────────
+  const handleFolderSave = async () => {
+    if (!folderDialog.name.trim()) return;
+    if (folderDialog.mode === 'create') {
+      await fetch('/api/folders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: folderDialog.name.trim(),
+          color: folderDialog.color,
+        }),
+      });
+    } else {
+      await fetch('/api/folders', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: folderDialog.folderId,
+          name: folderDialog.name.trim(),
+        }),
+      });
+    }
+    mutateFolders();
+    setFolderDialog({ open: false, mode: 'create', name: '', color: FOLDER_COLORS[0] });
   };
 
+  const handleFolderDelete = async (folderId: string) => {
+    await fetch('/api/folders', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: folderId }),
+    });
+    mutateFolders();
+    mutateFiles();
+    if (selectedFolder === folderId) setSelectedFolder(ALL_FILES);
+  };
+
+  // ── Move file (drag-and-drop or dialog) ───────────────────────────────────
+  const moveFile = useCallback(
+    async (fileId: string, targetFolderId: string | null) => {
+      await fetch('/api/files/move', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileId, folderId: targetFolderId }),
+      });
+      mutateFiles();
+    },
+    [mutateFiles],
+  );
+
+  // ── Drag-and-drop file upload (from OS) ───────────────────────────────────
+  const handleDragEnter = (e: React.DragEvent) => {
+    e.preventDefault();
+    if (e.dataTransfer.types.includes('Files')) {
+      setDragCounter((c) => c + 1);
+      setIsDraggingOver(true);
+    }
+  };
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragCounter((c) => {
+      const next = c - 1;
+      if (next <= 0) setIsDraggingOver(false);
+      return Math.max(0, next);
+    });
+  };
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+  };
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingOver(false);
+    setDragCounter(0);
+    if (e.dataTransfer.files.length > 0) {
+      setDroppedFiles(Array.from(e.dataTransfer.files));
+      setIsUploadModalOpen(true);
+    }
+  };
+
+  // ── Drag file row to folder sidebar ───────────────────────────────────────
+  const onFileDragStart = (fileId: string) => setDraggingFileId(fileId);
+  const onFileDragEnd = () => {
+    setDraggingFileId(null);
+    setDropTargetFolder(null);
+  };
+
+  const onFolderDragOver = (e: React.DragEvent, folderId: string) => {
+    if (!draggingFileId) return;
+    e.preventDefault();
+    setDropTargetFolder(folderId);
+  };
+  const onFolderDragLeave = () => setDropTargetFolder(null);
+  const onFolderDrop = (e: React.DragEvent, folderId: string | null) => {
+    e.preventDefault();
+    if (draggingFileId) moveFile(draggingFileId, folderId);
+    setDropTargetFolder(null);
+    setDraggingFileId(null);
+  };
+
+  const selectedFolderObj = folders?.find((f) => f.id === selectedFolder);
+
   return (
-    <div className="w-full p-4 md:p-6 lg:p-8 h-full flex flex-col">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4 ">
-        <h1 className="text-2xl font-semibold">File Manager</h1>
-        <Button onClick={() => setIsUploadModalOpen(true)}>
-          <PlusIcon className="mr-2 h-4 w-4" /> Add File
-        </Button>
+    <div className="flex flex-col h-full w-full overflow-hidden">
+      {/* ── Top nav bar ─────────────────────────────────────────────────── */}
+      <div className="shrink-0 flex items-center gap-3 px-4 py-2.5 border-b border-border bg-background/80 backdrop-blur-sm">
+        <Link
+          href="/dashboard"
+          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <ArrowLeftIcon className="h-4 w-4" />
+          Dashboard
+        </Link>
+        <span className="text-muted-foreground/40 select-none">/</span>
+        <span className="text-sm font-medium">My Files</span>
       </div>
 
-      {/* Filters and Sorters Placeholder */}
-      <div className="mb-4 p-4 border rounded-lg bg-gray-50 dark:bg-gray-800/50">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-          <div>
-            <label
-              htmlFor="filter-taxonomy"
-              className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
-            >
-              Filter by Tags
-            </label>
-
-            <MultiSelectTags
-              allTags={tagsData}
-              selectedTags={currentSelectedTags}
-              onChange={setCurrentSelectedTags}
-              isLoading={isLoadingTags}
-              hasError={!!tagsError}
-              placeholder="Select tags to filter..."
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="sort-by"
-              className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
-            >
-              Sort by
-            </label>
-            <select
-              id="sort-by"
-              className="block w-full p-2 border-gray-300 dark:border-gray-600 rounded-md shadow-sm sm:text-sm dark:bg-gray-700 dark:text-white focus:ring-indigo-500 focus:border-indigo-500"
-              value={currentSortBy}
-              onChange={(e) => setCurrentSortBy(e.target.value)}
-            >
-              <option>Date Uploaded (Newest)</option>
-              <option>Date Uploaded (Oldest)</option>
-              <option>Name (A-Z)</option>
-              <option>Name (Z-A)</option>
-              <option>Size (Largest)</option>
-              <option>Size (Smallest)</option>
-            </select>
-          </div>
+      <div className="flex flex-1 overflow-hidden">
+      {/* ── Folder Sidebar ────────────────────────────────────────────────── */}
+      <aside className="w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col py-4 overflow-y-auto">
+        <div className="px-3 mb-2 flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Folders
+          </span>
           <Button
-            variant="outline"
-            className="w-full md:w-auto self-end"
-            onClick={handleApplyFilters}
-            disabled={isLoadingFiles}
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6"
+            title="New folder"
+            onClick={() =>
+              setFolderDialog({
+                open: true,
+                mode: 'create',
+                name: '',
+                color: FOLDER_COLORS[0],
+              })
+            }
           >
-            <FilterIcon className="mr-2 h-4 w-4" /> Apply Filters
+            <FolderPlusIcon className="h-4 w-4" />
           </Button>
         </div>
-      </div>
 
-      <div className="w-full flex-grow overflow-y-auto">
-        {isLoading ? (
-          <div className="text-center text-gray-500 dark:text-gray-400 mt-10 flex-grow flex flex-col justify-center items-center">
-            <Loader2Icon className="w-12 h-12 mb-4 animate-spin text-gray-400 dark:text-gray-500" />
-            <p className="text-xl font-semibold">Loading files...</p>
+        {/* All Files */}
+        <FolderSidebarItem
+          label="All Files"
+          count={files?.length ?? 0}
+          icon={<FilesIcon className="h-4 w-4" />}
+          active={selectedFolder === ALL_FILES}
+          onClick={() => setSelectedFolder(ALL_FILES)}
+          onDragOver={(e) => onFolderDragOver(e, ALL_FILES)}
+          onDragLeave={onFolderDragLeave}
+          onDrop={(e) => onFolderDrop(e, null)}
+          isDropTarget={dropTargetFolder === ALL_FILES}
+        />
+
+        {/* Unsorted */}
+        <FolderSidebarItem
+          label="Unsorted"
+          count={folderCounts[NO_FOLDER] ?? 0}
+          icon={<FolderIcon className="h-4 w-4 text-muted-foreground" />}
+          active={selectedFolder === NO_FOLDER}
+          onClick={() => setSelectedFolder(NO_FOLDER)}
+          onDragOver={(e) => onFolderDragOver(e, NO_FOLDER)}
+          onDragLeave={onFolderDragLeave}
+          onDrop={(e) => onFolderDrop(e, null)}
+          isDropTarget={dropTargetFolder === NO_FOLDER}
+        />
+
+        {folders && folders.length > 0 && (
+          <div className="mt-2 px-3 mb-1">
+            <div className="h-px bg-border" />
           </div>
-        ) : filesError ? (
-          <div className="text-center text-red-500 dark:text-red-400 mt-10 flex-grow flex flex-col justify-center items-center">
-            <p className="text-xl font-semibold">Failed to load files</p>
-            <p>Please try again later</p>
-          </div>
-        ) : files && files.length === 0 ? (
-          <div className="text-center text-gray-500 dark:text-gray-400 mt-10 flex-grow flex flex-col justify-center items-center">
-            <FileTextIcon className="w-16 h-16 mb-4 text-gray-400 dark:text-gray-500" />
-            <p className="text-xl font-semibold">No files uploaded yet.</p>
-            <p>Click "Add File" to get started.</p>
-          </div>
-        ) : (
-          <div className="flex-grow overflow-y-auto">
-            <ul className="bg-white dark:bg-gray-800/30 shadow sm:rounded-md">
-              {paginatedFiles.map((file) => (
-                <FileListItem
-                  key={file.id}
-                  token={token}
-                  file={file}
-                  onClick={() => handleFileClick(file.id)}
-                  onDelete={handleDeleteFile}
+        )}
+
+        {/* User folders */}
+        {folders?.map((folder) => (
+          <div key={folder.id} className="group relative">
+            <FolderSidebarItem
+              label={folder.name}
+              count={folderCounts[folder.id] ?? 0}
+              icon={
+                <FolderIcon
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: folder.color }}
                 />
+              }
+              active={selectedFolder === folder.id}
+              onClick={() => setSelectedFolder(folder.id)}
+              onDragOver={(e) => onFolderDragOver(e, folder.id)}
+              onDragLeave={onFolderDragLeave}
+              onDrop={(e) => onFolderDrop(e, folder.id)}
+              isDropTarget={dropTargetFolder === folder.id}
+              actions={
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-5 w-5 opacity-0 group-hover:opacity-100 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <MoreHorizontalIcon className="h-3 w-3" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent side="right" align="start">
+                    <DropdownMenuItem
+                      onClick={() =>
+                        setFolderDialog({
+                          open: true,
+                          mode: 'rename',
+                          folderId: folder.id,
+                          name: folder.name,
+                          color: folder.color,
+                        })
+                      }
+                    >
+                      <PencilIcon className="mr-2 h-4 w-4" /> Rename
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="text-destructive"
+                      onClick={() => handleFolderDelete(folder.id)}
+                    >
+                      <Trash2Icon className="mr-2 h-4 w-4" /> Delete
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              }
+            />
+          </div>
+        ))}
+
+        <div className="mt-auto px-3 pt-4">
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full text-xs"
+            onClick={() =>
+              setFolderDialog({
+                open: true,
+                mode: 'create',
+                name: '',
+                color: FOLDER_COLORS[0],
+              })
+            }
+          >
+            <FolderPlusIcon className="mr-1.5 h-3.5 w-3.5" /> New Folder
+          </Button>
+        </div>
+      </aside>
+
+      {/* ── Main content area ─────────────────────────────────────────────── */}
+      <div
+        className={cn(
+          'flex-1 flex flex-col overflow-hidden relative transition-colors',
+          isDraggingOver && 'bg-primary/5',
+        )}
+        onDragEnter={handleDragEnter}
+        onDragLeave={handleDragLeave}
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+      >
+        {/* Drop overlay */}
+        {isDraggingOver && (
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center border-2 border-dashed border-primary rounded-lg bg-primary/10 pointer-events-none">
+            <UploadCloudIcon className="h-12 w-12 text-primary mb-3" />
+            <p className="text-lg font-semibold text-primary">
+              Drop files to upload
+            </p>
+          </div>
+        )}
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0">
+          <div className="flex items-center gap-2">
+            {selectedFolderObj ? (
+              <FolderOpenIcon
+                className="h-5 w-5"
+                style={{ color: selectedFolderObj.color }}
+              />
+            ) : (
+              <FilesIcon className="h-5 w-5 text-muted-foreground" />
+            )}
+            <h1 className="text-lg font-semibold">
+              {selectedFolder === ALL_FILES
+                ? 'All Files'
+                : selectedFolder === NO_FOLDER
+                  ? 'Unsorted Files'
+                  : selectedFolderObj?.name ?? 'Files'}
+            </h1>
+            <span className="text-sm text-muted-foreground">
+              ({visibleFiles.length})
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Select value={sortBy} onValueChange={setSortBy}>
+              <SelectTrigger className="h-8 w-44 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="newest">Newest first</SelectItem>
+                <SelectItem value="oldest">Oldest first</SelectItem>
+                <SelectItem value="name-asc">Name A → Z</SelectItem>
+                <SelectItem value="name-desc">Name Z → A</SelectItem>
+                <SelectItem value="size-desc">Largest first</SelectItem>
+                <SelectItem value="size-asc">Smallest first</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              size="sm"
+              onClick={() => setIsUploadModalOpen(true)}
+              className="h-8"
+            >
+              <PlusIcon className="mr-1.5 h-4 w-4" /> Add File
+            </Button>
+          </div>
+        </div>
+
+        {/* Drag hint */}
+        {!isDraggingOver && (
+          <p className="px-6 py-1.5 text-xs text-muted-foreground bg-muted/20 border-b border-border shrink-0">
+            Drag files here to upload · Drag a file row onto a folder to move it
+          </p>
+        )}
+
+        {/* Indexing notice — shown while files are still being embedded */}
+        {pendingCount > 0 && (
+          <div className="mx-6 mt-3 shrink-0 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-900/40 dark:bg-blue-950/30 dark:text-blue-200">
+            <p className="font-medium">
+              {pendingCount} file{pendingCount > 1 ? 's' : ''} indexing in background…
+            </p>
+            <p className="mt-1 text-xs opacity-90">
+              Indexing runs in the background via Inngest — each file is processed in
+              small steps so it works on the free Vercel plan.
+            </p>
+          </div>
+        )}
+
+        {/* File list */}
+        <div className="flex-1 overflow-y-auto px-6 py-4">
+          {isLoading ? (
+            <div className="flex flex-col items-center justify-center h-48 text-muted-foreground">
+              <Loader2Icon className="h-8 w-8 animate-spin mb-3" />
+              <p>Loading files…</p>
+            </div>
+          ) : filesError ? (
+            <div className="flex flex-col items-center justify-center h-48 text-destructive">
+              <p className="font-semibold">Failed to load files</p>
+              <p className="text-sm">Please refresh the page</p>
+            </div>
+          ) : visibleFiles.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-48 text-muted-foreground">
+              <FileTextIcon className="h-12 w-12 mb-3 opacity-40" />
+              <p className="font-medium">
+                {selectedFolder === ALL_FILES
+                  ? 'No files yet. Click "Add File" or drag files here.'
+                  : 'No files in this folder.'}
+              </p>
+            </div>
+          ) : (
+            <ul className="rounded-lg border border-border overflow-hidden bg-card divide-y divide-border">
+              {paginatedFiles.map((file) => (
+                <li
+                  key={file.id}
+                  draggable
+                  onDragStart={() => onFileDragStart(file.id)}
+                  onDragEnd={onFileDragEnd}
+                  className={cn(
+                    'cursor-grab active:cursor-grabbing list-none',
+                    draggingFileId === file.id && 'opacity-50',
+                  )}
+                >
+                  <FileListItem
+                    token={token}
+                    file={file}
+                    onClick={() => router.push(`/files/${file.id}`)}
+                    onDelete={handleDeleteFile}
+                    extraActions={
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7"
+                        title="Move to folder"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMoveDialog({
+                            open: true,
+                            fileId: file.id,
+                            fileName: file.name,
+                            currentFolderId: file.folderId ?? null,
+                          });
+                        }}
+                      >
+                        <MoveIcon className="h-3.5 w-3.5" />
+                      </Button>
+                    }
+                  />
+                </li>
               ))}
             </ul>
+          )}
+        </div>
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between px-6 py-3 border-t border-border shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={currentPage === 1}
+            >
+              <ChevronLeftIcon className="h-4 w-4 mr-1" /> Prev
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              Page {currentPage} of {totalPages}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                setCurrentPage((p) => Math.min(totalPages, p + 1))
+              }
+              disabled={currentPage === totalPages}
+            >
+              Next <ChevronRightIcon className="h-4 w-4 ml-1" />
+            </Button>
           </div>
         )}
       </div>
 
-      {/* Pagination Controls */}
-      {filteredAndSortedFiles && totalPages > 1 && (
-        <div className="mt-6 flex items-center justify-between border-t pt-4">
-          <Button
-            variant="outline"
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            disabled={currentPage === 1}
-          >
-            <ChevronLeftIcon className="mr-2 h-4 w-4" /> Previous
-          </Button>
-          <span className="text-sm text-gray-700 dark:text-gray-300">
-            Page {currentPage} of {totalPages}
-          </span>
-          <Button
-            variant="outline"
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            disabled={currentPage === totalPages}
-          >
-            Next <ChevronRightIcon className="ml-2 h-4 w-4" />
-          </Button>
-        </div>
-      )}
-
+      {/* ── Upload modal ──────────────────────────────────────────────────── */}
       <FileUploadModal
         isOpen={isUploadModalOpen}
-        onOpenChange={setIsUploadModalOpen}
+        onOpenChange={(open) => {
+          setIsUploadModalOpen(open);
+          if (!open) setDroppedFiles([]);
+        }}
         onUploadSuccess={handleUploadSuccess}
+        initialFiles={droppedFiles}
+        targetFolderId={
+          selectedFolder !== ALL_FILES && selectedFolder !== NO_FOLDER
+            ? selectedFolder
+            : null
+        }
       />
+
+      {/* ── New / Rename folder dialog ────────────────────────────────────── */}
+      <Dialog
+        open={folderDialog.open}
+        onOpenChange={(o) => !o && setFolderDialog((d) => ({ ...d, open: false }))}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              {folderDialog.mode === 'create' ? 'New Folder' : 'Rename Folder'}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <Input
+              placeholder="Folder name"
+              value={folderDialog.name}
+              onChange={(e) =>
+                setFolderDialog((d) => ({ ...d, name: e.target.value }))
+              }
+              onKeyDown={(e) => e.key === 'Enter' && handleFolderSave()}
+              autoFocus
+            />
+            {folderDialog.mode === 'create' && (
+              <div>
+                <p className="text-xs text-muted-foreground mb-2">Color</p>
+                <div className="flex gap-2">
+                  {FOLDER_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={cn(
+                        'h-6 w-6 rounded-full transition-transform',
+                        folderDialog.color === c &&
+                          'ring-2 ring-offset-2 ring-primary scale-110',
+                      )}
+                      style={{ backgroundColor: c }}
+                      onClick={() => setFolderDialog((d) => ({ ...d, color: c }))}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setFolderDialog((d) => ({ ...d, open: false }))}
+            >
+              <XIcon className="mr-1.5 h-4 w-4" /> Cancel
+            </Button>
+            <Button onClick={handleFolderSave} disabled={!folderDialog.name.trim()}>
+              <CheckIcon className="mr-1.5 h-4 w-4" />
+              {folderDialog.mode === 'create' ? 'Create' : 'Save'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Move file dialog ──────────────────────────────────────────────── */}
+      {moveDialog && (
+        <Dialog
+          open={moveDialog.open}
+          onOpenChange={(o) => !o && setMoveDialog(null)}
+        >
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Move File</DialogTitle>
+            </DialogHeader>
+            <p className="text-sm text-muted-foreground truncate">
+              {moveDialog.fileName}
+            </p>
+            <div className="space-y-2 py-2">
+              {/* No folder */}
+              <button
+                type="button"
+                className={cn(
+                  'w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm hover:bg-accent transition-colors',
+                  !moveDialog.currentFolderId && 'bg-accent font-medium',
+                )}
+                onClick={async () => {
+                  await moveFile(moveDialog.fileId, null);
+                  setMoveDialog(null);
+                }}
+              >
+                <FolderIcon className="h-4 w-4 text-muted-foreground" />
+                Unsorted (no folder)
+              </button>
+              {folders?.map((folder) => (
+                <button
+                  key={folder.id}
+                  type="button"
+                  className={cn(
+                    'w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm hover:bg-accent transition-colors',
+                    moveDialog.currentFolderId === folder.id &&
+                      'bg-accent font-medium',
+                  )}
+                  onClick={async () => {
+                    await moveFile(moveDialog.fileId, folder.id);
+                    setMoveDialog(null);
+                  }}
+                >
+                  <FolderIcon
+                    className="h-4 w-4 shrink-0"
+                    style={{ color: folder.color }}
+                  />
+                  {folder.name}
+                </button>
+              ))}
+              {(!folders || folders.length === 0) && (
+                <p className="text-sm text-muted-foreground text-center py-4">
+                  No folders yet. Create one from the sidebar.
+                </p>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+      </div>
     </div>
+  );
+}
+
+// ── Folder sidebar item ────────────────────────────────────────────────────────
+interface FolderSidebarItemProps {
+  label: string;
+  count: number;
+  icon: React.ReactNode;
+  active: boolean;
+  onClick: () => void;
+  onDragOver: (e: React.DragEvent) => void;
+  onDragLeave: () => void;
+  onDrop: (e: React.DragEvent) => void;
+  isDropTarget: boolean;
+  actions?: React.ReactNode;
+}
+
+function FolderSidebarItem({
+  label,
+  count,
+  icon,
+  active,
+  onClick,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  isDropTarget,
+  actions,
+}: FolderSidebarItemProps) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        'mx-2 my-0.5 flex items-center gap-2 px-2 py-1.5 rounded-md text-sm cursor-pointer select-none transition-colors w-[calc(100%-1rem)] text-left',
+        active
+          ? 'bg-primary/15 text-primary font-medium'
+          : 'hover:bg-accent text-foreground',
+        isDropTarget && 'bg-primary/20 ring-1 ring-primary',
+      )}
+      onClick={onClick}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
+      {icon}
+      <span className="flex-1 truncate">{label}</span>
+      <span className="text-xs text-muted-foreground">{count}</span>
+      {actions}
+    </button>
   );
 }

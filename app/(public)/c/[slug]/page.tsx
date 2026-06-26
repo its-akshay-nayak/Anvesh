@@ -25,18 +25,21 @@ export default async function PublicChatPage({ params }: Props) {
   if (!bot || !bot.isPublic) notFound();
 
   return (
-    <div className="h-screen flex flex-col">
+    <div className="relative flex h-screen flex-col overflow-hidden bg-[#0a1214]">
       {/* Study mode banner */}
-      <div className="flex items-center justify-center gap-2 px-4 py-1.5 bg-indigo-50 border-b text-xs text-indigo-700">
-        Want a personalized study session?
+      <div
+        className="relative z-20 flex shrink-0 items-center justify-center gap-2 border-b border-teal-500/20 px-4 py-2 text-xs text-teal-200"
+        style={{ background: 'linear-gradient(90deg, rgba(20,184,166,0.12), rgba(99,102,241,0.08))' }}
+      >
+        <span className="text-slate-400">Want a personalized study session?</span>
         <Link
           href={`/c/${bot.slug}/study`}
-          className="font-semibold underline underline-offset-2 hover:opacity-80"
+          className="font-semibold text-teal-300 underline underline-offset-2 hover:text-teal-200"
         >
           Enter Study Mode →
         </Link>
       </div>
-      <div className="flex-1 overflow-hidden">
+      <div className="relative min-h-0 flex-1">
         <PublicChatUI
           slug={bot.slug}
           name={bot.name}

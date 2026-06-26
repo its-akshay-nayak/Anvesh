@@ -3,8 +3,12 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { DBChatbot } from '@/lib/db/schema';
-import { Loader2, Save, Trash2, AlertTriangle, Plus, X } from 'lucide-react';
+import { Loader2, Save, Trash2, AlertTriangle, Plus, X, RotateCcw } from 'lucide-react';
 import { ModelPicker } from '../model-picker';
+import {
+  buildDefaultWelcomeMessage,
+  buildDefaultSystemPrompt,
+} from '@/lib/chatbot/defaults';
 
 const EMOJIS = ['🤖', '📚', '🎓', '💡', '🔬', '🧪', '📐', '🌍', '💻', '🎨', '🏛️', '🔭'];
 const COLORS = [
@@ -33,6 +37,9 @@ export function SettingsTab({ bot }: { bot: DBChatbot }) {
       ? bot.conversationStarters!
       : [''],
     modelId: bot.modelId,
+    maxContextTokens: bot.maxContextTokens ?? 0,
+    temperature: bot.temperature ?? 70,
+    maxTokens: bot.maxTokens ?? 0,
   });
 
   const set = (key: string, value: unknown) =>
@@ -124,23 +131,48 @@ export function SettingsTab({ bot }: { bot: DBChatbot }) {
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1.5">Welcome Message</label>
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="block text-sm font-medium">Welcome Message</label>
+          <button
+            type="button"
+            onClick={() => set('welcomeMessage', buildDefaultWelcomeMessage(form.name))}
+            className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-700"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Reset template
+          </button>
+        </div>
+        <p className="text-xs text-muted-foreground mb-2">
+          First message students see when they open your chatbot. Fully editable.
+        </p>
         <textarea
           value={form.welcomeMessage}
           onChange={(e) => set('welcomeMessage', e.target.value)}
-          rows={2}
-          className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+          rows={8}
+          className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y min-h-[140px]"
         />
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1.5">System Prompt</label>
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="block text-sm font-medium">System Prompt</label>
+          <button
+            type="button"
+            onClick={() =>
+              set('systemPrompt', buildDefaultSystemPrompt(form.name, form.description))
+            }
+            className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-700"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Reset template
+          </button>
+        </div>
+        <p className="text-xs text-muted-foreground mb-2">
+          Core AI instructions: tone, citation rules, academic integrity, and how to handle unknown topics.
+        </p>
         <textarea
           value={form.systemPrompt}
           onChange={(e) => set('systemPrompt', e.target.value)}
-          placeholder="Customize how the AI responds to students…"
-          rows={4}
-          className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none font-mono"
+          rows={14}
+          className="w-full px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y min-h-[240px] font-mono leading-relaxed"
         />
       </div>
 
@@ -215,6 +247,121 @@ export function SettingsTab({ bot }: { bot: DBChatbot }) {
           value={form.modelId}
           onChange={(id) => set('modelId', id)}
         />
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium mb-1">Context Token Budget</label>
+        <p className="text-xs text-muted-foreground mb-2">
+          Limit how many tokens of retrieved knowledge are included in each response.
+          Set to 0 for no limit. Lower values reduce costs; higher values allow richer answers.
+        </p>
+        <div className="flex items-center gap-3">
+          <input
+            type="number"
+            min={0}
+            max={8000}
+            step={500}
+            value={form.maxContextTokens}
+            onChange={(e) => set('maxContextTokens', Math.max(0, Number(e.target.value)))}
+            className="w-32 px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+          <span className="text-sm text-muted-foreground">
+            {form.maxContextTokens === 0
+              ? 'No limit (use all retrieved context)'
+              : `≈${form.maxContextTokens} tokens max context`}
+          </span>
+        </div>
+        <div className="flex gap-2 mt-2 flex-wrap">
+          {([0, 1000, 2000, 4000] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => set('maxContextTokens', v)}
+              className={`px-2.5 py-1 rounded-lg text-xs border transition-colors ${
+                form.maxContextTokens === v ? 'bg-primary text-primary-foreground border-primary' : 'hover:border-primary/50'
+              }`}
+            >
+              {v === 0 ? 'Unlimited' : `${v}`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Temperature */}
+      <div className="space-y-2">
+        <label htmlFor="temperature-range" className="block text-sm font-medium">
+          Temperature — {(form.temperature / 100).toFixed(2)}
+        </label>
+        <p className="text-xs text-muted-foreground">
+          Controls creativity vs. accuracy. Lower values (0.2–0.5) give more focused answers;
+          higher values (0.7–1.0) allow more varied, creative responses.
+        </p>
+        <input
+          id="temperature-range"
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={form.temperature}
+          onChange={(e) => set('temperature', Number(e.target.value))}
+          className="w-full accent-primary"
+        />
+        <div className="flex justify-between text-xs text-muted-foreground">
+          <span>Precise (0.0)</span>
+          <div className="flex gap-2">
+            {([20, 40, 70, 90] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => set('temperature', v)}
+                className={`px-2 py-0.5 rounded border text-xs transition-colors ${
+                  form.temperature === v ? 'bg-primary text-primary-foreground border-primary' : 'hover:border-primary/50'
+                }`}
+              >
+                {(v / 100).toFixed(1)}
+              </button>
+            ))}
+          </div>
+          <span>Creative (1.0)</span>
+        </div>
+      </div>
+
+      {/* Max output tokens */}
+      <div className="space-y-2">
+        <label htmlFor="max-tokens-input" className="block text-sm font-medium">Max Output Tokens</label>
+        <p className="text-xs text-muted-foreground">
+          Maximum tokens the AI can generate per response. 0 uses the model's default.
+          Higher values allow longer answers but cost more.
+        </p>
+        <div className="flex items-center gap-3">
+          <input
+            id="max-tokens-input"
+            type="number"
+            min={0}
+            max={8192}
+            step={256}
+            value={form.maxTokens}
+            onChange={(e) => set('maxTokens', Math.max(0, Number(e.target.value)))}
+            className="w-32 px-3 py-2 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+          <span className="text-sm text-muted-foreground">
+            {form.maxTokens === 0 ? 'Model default' : `${form.maxTokens} tokens max`}
+          </span>
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          {([0, 512, 1024, 2048, 4096] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => set('maxTokens', v)}
+              className={`px-2.5 py-1 rounded-lg text-xs border transition-colors ${
+                form.maxTokens === v ? 'bg-primary text-primary-foreground border-primary' : 'hover:border-primary/50'
+              }`}
+            >
+              {v === 0 ? 'Default' : `${v}`}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="flex items-center justify-between py-3 px-4 rounded-lg border">

@@ -15,7 +15,7 @@ export const sheetDocumentHandler = createDocumentHandler<'sheet'>({
       prompt: title,
       schema: z.object({
         csv: z.string().describe('CSV data'),
-      }),
+      }) as any,
     });
 
     for await (const delta of fullStream) {
@@ -23,7 +23,7 @@ export const sheetDocumentHandler = createDocumentHandler<'sheet'>({
 
       if (type === 'object') {
         const { object } = delta;
-        const { csv } = object;
+        const { csv } = object as { csv?: string };
 
         if (csv) {
           dataStream.writeData({
@@ -52,7 +52,7 @@ export const sheetDocumentHandler = createDocumentHandler<'sheet'>({
       prompt: description,
       schema: z.object({
         csv: z.string(),
-      }),
+      }) as any,
     });
 
     for await (const delta of fullStream) {
@@ -60,7 +60,7 @@ export const sheetDocumentHandler = createDocumentHandler<'sheet'>({
 
       if (type === 'object') {
         const { object } = delta;
-        const { csv } = object;
+        const { csv } = object as { csv?: string };
 
         if (csv) {
           dataStream.writeData({

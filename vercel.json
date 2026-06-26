@@ -1,0 +1,19 @@
+{
+  "buildCommand": "pnpm db:migrate && pnpm build",
+  "framework": "nextjs",
+  "regions": ["iad1"],
+  "functions": {
+    "app/api/public/warmup/route.ts": {
+      "maxDuration": 60
+    },
+    "app/api/inngest/route.ts": {
+      "maxDuration": 60
+    },
+    "app/api/**/*.ts": {
+      "maxDuration": 60
+    },
+    "app/(app)/api/**/*.ts": {
+      "maxDuration": 60
+    }
+  }
+}

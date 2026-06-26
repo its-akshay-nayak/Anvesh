@@ -1,26 +1,19 @@
-import { createDataStream, smoothStream, streamText, embed } from 'ai';
-import { PgVector } from '@mastra/pg';
-import { resolveLanguageModel, resolveSmallModel } from '@/lib/ai/providers';
-import { getEmbeddingModel } from '@/lib/ai/embeddings';
-import { rerank } from '@mastra/rag';
-import { z } from 'zod';
+import { createDataStream, smoothStream, streamText } from 'ai';
+import { resolveLanguageModel } from '@/lib/ai/providers';
+import { buildRAGContext } from '@/lib/ai/rag-context';
 import {
   getChatbotBySlug,
-  getChatbotFileIds,
+  getChatbotAllSourceIds,
+  getChatbotAllLinkedContent,
   getOrCreateStudentSession,
   getStudentMessagesBySessionId,
   saveStudentMessage,
 } from '@/lib/db/queries';
+import { parsePublicChatRequest } from '@/lib/chatbot/parse-public-chat-body';
+import { getChatProviderConfigError } from '@/lib/ai/litellm';
+import { publicChatLimiter, publicChatBurstLimiter, checkAll } from '@/lib/rate-limit';
 
 export const maxDuration = 60;
-
-const requestSchema = z.object({
-  slug: z.string(),
-  sessionToken: z.string().min(10),
-  message: z.string().min(1).max(4000),
-  /** Optional study-mode preferences suffix injected by the student-facing StudyModeUI */
-  studySystemSuffix: z.string().max(1000).optional(),
-});
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -49,26 +42,62 @@ export async function POST(request: Request) {
     return new Response('Invalid JSON', { status: 400 });
   }
 
-  const parsed = requestSchema.safeParse(body);
-  if (!parsed.success) {
-    return Response.json({ errors: parsed.error.flatten() }, { status: 422 });
+  const parsed = parsePublicChatRequest(body);
+  if (!parsed.ok) {
+    return Response.json({ errors: parsed.errors }, { status: 422 });
   }
 
   const { slug, sessionToken, message, studySystemSuffix } = parsed.data;
 
+  // Rate limiting — keyed by session token (anonymous users).
+  // Burst check runs first (cheapest to fail fast), then window check.
+  const limited = await checkAll([
+    { limiter: publicChatBurstLimiter, key: sessionToken },
+    { limiter: publicChatLimiter,      key: sessionToken },
+  ]);
+  if (limited) {
+    const retryAfter = Math.ceil((limited.resetAt - Date.now()) / 1000);
+    return Response.json(
+      {
+        error:
+          limited.remaining === 0 && limited.limit === 5
+            ? 'Slow down — too many messages at once.'
+            : 'Message limit reached (30/min). Please wait before continuing.',
+      },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(retryAfter),
+          'X-RateLimit-Limit': String(limited.limit),
+          'X-RateLimit-Remaining': '0',
+          'X-RateLimit-Reset': String(Math.ceil(limited.resetAt / 1000)),
+        },
+      },
+    );
+  }
+
   const bot = await getChatbotBySlug(slug);
   if (!bot || !bot.isPublic) return new Response('Chatbot not found', { status: 404 });
 
-  // Store browser locale for session metadata only — not used for language instruction.
-  // Language detection is handled directly in the system prompt (see below),
-  // which tells the model to always match the student's message language.
+  const providerError = getChatProviderConfigError();
+  if (providerError) {
+    return Response.json({ error: providerError }, { status: 503 });
+  }
+
   const acceptLang = request.headers.get('accept-language') ?? 'en';
   const lang = acceptLang.split(',')[0]?.split(';')[0]?.trim() ?? 'en';
 
-  const session = await getOrCreateStudentSession(bot.id, sessionToken, {
-    lang,
-    userAgent: request.headers.get('user-agent') ?? undefined,
-  });
+  // ── Parallel: create session + fetch ALL knowledge base content ─────────────
+  // getChatbotAllSourceIds returns ManagedFile IDs + embedded CrawledSource IDs.
+  // getChatbotAllLinkedContent returns the unified manifest list (files + web).
+  const [session, sourceIds, linkedContent] = await Promise.all([
+    getOrCreateStudentSession(bot.id, sessionToken, {
+      lang,
+      userAgent: request.headers.get('user-agent') ?? undefined,
+    }),
+    getChatbotAllSourceIds(bot.id),
+    getChatbotAllLinkedContent(bot.id),
+  ]);
 
   if (!session) return new Response('Session error', { status: 500 });
 
@@ -79,70 +108,58 @@ export async function POST(request: Request) {
     content: message,
   });
 
-  // Retrieve previous messages for context
-  const history = await getStudentMessagesBySessionId(session.id);
+  // ── Parallel: fetch conversation history + build RAG context ────────────────
+  const [history, ragResult] = await Promise.all([
+    getStudentMessagesBySessionId(session.id),
+    buildRAGContext(
+      message,
+      sourceIds,      // all file IDs + embedded crawled source IDs
+      linkedContent,  // all files + crawled URLs for the anti-hallucination manifest
+      bot.maxContextTokens ?? 0,
+    ),
+  ]);
+
   const conversationHistory = history.slice(-10).map((m) => ({
     role: m.role as 'user' | 'assistant',
     content: m.content,
   }));
 
-  // Vector search scoped to this chatbot's files
-  const fileIds = await getChatbotFileIds(bot.id);
-  let sources: Array<{ id: string; url: string; title: string }> = [];
-  let hadKnowledgeBaseHit = false;
-  let contextText = '';
+  const { contextText, sources, ragUsed, fileManifest, ragFailureNote } = ragResult;
 
-  if (fileIds.length > 0) {
-    try {
-      const { embedding } = await embed({
-        value: message,
-        model: getEmbeddingModel(),
-      });
+  // ── Build system prompt ──────────────────────────────────────────────────────
+  const customSystemPrompt = bot.systemPrompt?.trim() ?? '';
 
-      const pgVector = new PgVector({
-        connectionString: process.env.POSTGRES_URL as string,
-      });
-
-      const results = await pgVector.query({
-        indexName: process.env.INDEX_NAME as string,
-        queryVector: embedding,
-        topK: 10,
-        filter: { fileId: fileIds },
-      });
-
-      if (results.length > 0) {
-        const reranked = await rerank(results, message, resolveSmallModel(), { topK: 5 });
-
-        sources = reranked.map((r) => ({
-          id: r.result.id,
-          url: r.result.metadata?.blobUrl ?? '',
-          title: r.result.metadata?.title ?? r.result.metadata?.fileName ?? 'Document',
-        }));
-
-        contextText = reranked
-          .map((r, i) => `[Source ${i + 1}] ${r.result.metadata?.text ?? ''}`)
-          .join('\n\n');
-
-        hadKnowledgeBaseHit = reranked.length > 0;
-      }
-    } catch (err) {
-      console.error('Vector search failed:', err);
-    }
+  let ragSection: string;
+  if (ragFailureNote) {
+    ragSection = `⚠️ ${ragFailureNote}`;
+  } else if (ragUsed) {
+    ragSection =
+      'Use the following course material excerpts to answer the question. ' +
+      'Cite facts with inline [1], [2] markers only — students see clickable source links in the UI.\n' +
+      'Read ALL excerpts carefully before saying information is missing.\n\n' +
+      contextText;
+  } else {
+    ragSection =
+      'No relevant course material was found for this specific question. ' +
+      "Be transparent: say you couldn't find this topic in the course materials, " +
+      'and offer a helpful general answer if appropriate.';
   }
 
-  const customSystemPrompt = bot.systemPrompt ?? '';
+  const systemPrompt = `You are ${bot.name}, an AI teaching assistant for a course.
+${customSystemPrompt ? `\n${customSystemPrompt}\n` : ''}${fileManifest}
 
-  const systemPrompt = `You are ${bot.name}, an AI assistant for a course.
-${customSystemPrompt}
-
-${hadKnowledgeBaseHit ? `Use the following course material excerpts to answer the student's question. Always cite sources using [1], [2] etc.\n\n${contextText}` : "No course material found for this question. Be transparent: say you couldn't find this topic in the course materials, and offer a helpful general answer if appropriate."}
+${ragSection}
 
 Rules:
 - Be encouraging and educational in tone.
-- Keep answers clear and well-structured.
-- If course material is provided, always ground your answer in it.
-- Do not make up information not supported by the materials.
-- ALWAYS respond in the same language the student used in their message. If they write in Spanish, respond in Spanish. If they write in French, respond in French. Auto-detect from the message content itself — do not rely on any header or setting.${studySystemSuffix ?? ''}`;
+- Keep answers clear, structured, and concise.
+- When using course materials, cite with [1], [2] only — never write file names, PDF names, or phrases like "provided document" or "course material" in the answer.
+- Source documents appear as clickable links below your message; the student can open them directly.
+- Never fabricate information not supported by the materials or your general knowledge.
+- Always respond in the same language the student used in their message.${studySystemSuffix ?? ''}`;
+
+  // ── Stream response ──────────────────────────────────────────────────────────
+  const responseStartedAt = Date.now();
 
   const dataStream = createDataStream({
     execute: (writer) => {
@@ -154,6 +171,9 @@ Rules:
           url: src.url,
           title: src.title,
           sourceType: 'url',
+          ...(src.snippet ? { snippet: src.snippet } : {}),
+          ...(src.page ? { page: src.page } : {}),
+          ...(src.citationIndex ? { citationIndex: src.citationIndex } : {}),
         });
       }
 
@@ -164,11 +184,10 @@ Rules:
           ...conversationHistory.slice(0, -1),
           { role: 'user', content: message },
         ],
-        // Opt out of provider training on student data
-        experimental_providerMetadata: {
-          openai: { store: false },
-          anthropic: { metadata: { 'anthropic-beta': 'no-store' } },
-        },
+        // Per-chatbot temperature (stored as 0–100 int, convert to 0.0–1.0)
+        temperature: (bot.temperature ?? 70) / 100,
+        // Per-chatbot max output tokens (0 = use provider default)
+        ...(bot.maxTokens && bot.maxTokens > 0 ? { maxTokens: bot.maxTokens } : {}),
         experimental_transform: smoothStream({ chunking: 'word' }),
         onFinish: async ({ text }) => {
           await saveStudentMessage({
@@ -177,7 +196,8 @@ Rules:
             role: 'assistant',
             content: text,
             sources,
-            hadKnowledgeBaseHit,
+            hadKnowledgeBaseHit: ragUsed,
+            responseTimeMs: Date.now() - responseStartedAt,
           });
         },
       });
@@ -185,8 +205,27 @@ Rules:
       result.consumeStream();
       result.mergeIntoDataStream(writer);
     },
-    onError: () => 'An error occurred while generating the response.',
+    onError: (error) => {
+      console.error('[public/chat] stream error:', error);
+      if (error instanceof Error) {
+        // Provider-internal chunk types (e.g. stream-start from @ai-sdk/google) —
+        // these should be handled by the ai dist patch but guard here too.
+        if (error.message.startsWith('Unhandled chunk type:')) {
+          return '';
+        }
+        if (/api key|unauthorized|401|403/i.test(error.message)) {
+          return 'AI API key missing or invalid. Add GROQ_API_KEY to .env.local (free at console.groq.com).';
+        }
+        if (/not found|404/i.test(error.message)) {
+          return 'AI provider unreachable. If using LiteLLM, check LITELLM_BASE_URL — otherwise remove it and use HF_API_KEY or GROQ_API_KEY.';
+        }
+        return error.message;
+      }
+      return 'An error occurred while generating the response.';
+    },
   });
 
-  return new Response(dataStream);
+  return new Response(dataStream, {
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  });
 }

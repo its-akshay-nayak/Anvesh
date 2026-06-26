@@ -1,0 +1,119 @@
+name: Deploy Production
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy-litellm:
+    name: Railway (LiteLLM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Deploy LiteLLM
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          HF_API_KEY: ${{ secrets.HF_API_KEY }}
+          LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
+        run: |
+          # CI has no .env.local — write one from secrets for deploy script
+          cat > .env.local <<EOF
+          GROQ_API_KEY=${GROQ_API_KEY}
+          HF_API_KEY=${HF_API_KEY}
+          LITELLM_API_KEY=${LITELLM_API_KEY}
+          GOOGLE_GENERATIVE_AI_API_KEY=${GOOGLE_GENERATIVE_AI_API_KEY:-}
+          EOF
+          bash scripts/deploy-litellm.sh
+
+      - name: Upload LiteLLM URL artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: litellm-url
+          path: .deploy/litellm-url
+
+  deploy-vercel:
+    name: Vercel (App)
+    needs: deploy-litellm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Download LiteLLM URL
+        uses: actions/download-artifact@v4
+        with:
+          name: litellm-url
+          path: .deploy
+
+      - name: Deploy to Vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
+          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          HF_API_KEY: ${{ secrets.HF_API_KEY }}
+          LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
+          LITELLM_DEFAULT_MODEL: groq/openai/gpt-oss-120b
+          LITELLM_SMALL_MODEL: groq/openai/gpt-oss-20b
+          LITELLM_EMBEDDING_MODEL: Qwen/Qwen3-Embedding-0.6B
+          HF_EMBEDDING_MODEL: Qwen/Qwen3-Embedding-0.6B
+          INDEX_NAME: anveshai_vectors
+        run: |
+          export LITELLM_BASE_URL="$(cat .deploy/litellm-url)"
+          cat > .env.local <<EOF
+          AUTH_SECRET=${AUTH_SECRET}
+          AUTH_URL=
+          GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+          GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+          POSTGRES_URL=${POSTGRES_URL}
+          BLOB_READ_WRITE_TOKEN=${BLOB_READ_WRITE_TOKEN}
+          INNGEST_EVENT_KEY=${INNGEST_EVENT_KEY}
+          INNGEST_SIGNING_KEY=${INNGEST_SIGNING_KEY}
+          LITELLM_BASE_URL=${LITELLM_BASE_URL}
+          LITELLM_API_KEY=${LITELLM_API_KEY}
+          LITELLM_DEFAULT_MODEL=${LITELLM_DEFAULT_MODEL}
+          LITELLM_SMALL_MODEL=${LITELLM_SMALL_MODEL}
+          LITELLM_EMBEDDING_MODEL=${LITELLM_EMBEDDING_MODEL}
+          GROQ_API_KEY=${GROQ_API_KEY}
+          HF_API_KEY=${HF_API_KEY}
+          HF_EMBEDDING_MODEL=${HF_EMBEDDING_MODEL}
+          INDEX_NAME=${INDEX_NAME}
+          NEXT_PUBLIC_APP_URL=
+          EOF
+          bash scripts/deploy-vercel.sh

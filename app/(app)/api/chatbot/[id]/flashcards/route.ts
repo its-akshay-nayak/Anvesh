@@ -65,7 +65,7 @@ export async function POST(
 
   const { object } = await generateObject({
     model: resolveSmallModel(),
-    schema: flashcardSchema,
+    schema: flashcardSchema as any,
     prompt: `Generate 15 flashcards (term + definition pairs) from the following course material.
 Focus on key concepts, vocabulary, and important facts students should memorize.
 
@@ -75,8 +75,9 @@ Material:
 ${contentText}`,
   });
 
+  const typed = object as { flashcards: Array<{ term: string; definition: string }> };
   if (format === 'csv') {
-    const csv = toCSV(object.flashcards);
+    const csv = toCSV(typed.flashcards);
     return new Response(csv, {
       headers: {
         'Content-Type': 'text/csv',
@@ -85,5 +86,5 @@ ${contentText}`,
     });
   }
 
-  return Response.json(object);
+  return Response.json(typed);
 }

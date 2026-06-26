@@ -226,7 +226,7 @@ export function AnalyticsTab({ botId }: { botId: string }) {
             </span>
           </div>
           <div className="space-y-2">
-            {data.knowledgeGaps.map((q) => (
+            {[...new Set(data.knowledgeGaps)].map((q) => (
               <div
                 key={q}
                 className="flex items-start gap-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-100 text-sm"

@@ -9,12 +9,14 @@ import { AnalyticsTab } from './tabs/analytics-tab';
 import { ConversationsTab } from './tabs/conversations-tab';
 import { EmbedTab } from './tabs/embed-tab';
 import { ToolsTab } from './tabs/tools-tab';
-import { ExternalLink, ArrowLeft } from 'lucide-react';
+import { EvaluateTab } from './tabs/evaluate-tab';
+import { CopyPublicLinkButton } from './copy-public-link-button';
+import { ArrowLeft, Zap } from 'lucide-react';
 import Link from 'next/link';
 
-type Tab = 'sources' | 'files' | 'settings' | 'analytics' | 'conversations' | 'embed' | 'tools';
+type Tab = 'sources' | 'files' | 'settings' | 'analytics' | 'conversations' | 'embed' | 'tools' | 'evaluate';
 
-const TABS: { id: Tab; label: string }[] = [
+const TABS: { id: Tab; label: string; highlight?: boolean }[] = [
   { id: 'sources', label: 'Sources' },
   { id: 'files', label: 'Files' },
   { id: 'settings', label: 'Settings' },
@@ -22,6 +24,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'conversations', label: 'Conversations' },
   { id: 'embed', label: 'Embed' },
   { id: 'tools', label: 'AI Tools' },
+  { id: 'evaluate', label: 'Evaluate', highlight: true },
 ];
 
 interface Props {
@@ -37,7 +40,7 @@ export function ChatbotManager({ bot, allFiles, initialTab }: Props) {
     <div>
       {/* Header */}
       <div className="flex items-start gap-4 mb-6">
-        <Link href="/dashboard" className="mt-1 p-1.5 rounded-lg hover:bg-muted transition-colors">
+        <Link href={`/dashboard/chatbot/${bot.id}`} className="mt-1 p-1.5 rounded-lg hover:bg-muted transition-colors">
           <ArrowLeft className="w-4 h-4" />
         </Link>
         <div className="min-w-0 flex-1">
@@ -55,34 +58,33 @@ export function ChatbotManager({ bot, allFiles, initialTab }: Props) {
             </span>
           </div>
           <p className="text-muted-foreground text-sm mt-1 flex items-center gap-2">
-            <span>/c/{bot.slug}</span>
-            <a
-              href={`/c/${bot.slug}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Open
-            </a>
+            <span className="font-mono text-xs">/c/{bot.slug}</span>
+            {bot.isPublic && (
+              <CopyPublicLinkButton
+                slug={bot.slug}
+                className="w-7 h-7 border-0 hover:bg-muted/80"
+                title="Copy public link"
+              />
+            )}
           </p>
         </div>
       </div>
 
       {/* Tabs */}
       <div className="border-b mb-6">
-        <div className="flex gap-0 -mb-px">
+        <div className="flex gap-0 -mb-px overflow-x-auto">
           {TABS.map((tab) => (
             <button
               key={tab.id}
               type="button"
-            onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap flex items-center gap-1.5 ${
                 activeTab === tab.id
                   ? 'border-indigo-600 text-indigo-600'
                   : 'border-transparent text-muted-foreground hover:text-foreground'
               }`}
             >
+              {tab.highlight && <Zap className="w-3 h-3 text-amber-400" />}
               {tab.label}
             </button>
           ))}
@@ -97,6 +99,7 @@ export function ChatbotManager({ bot, allFiles, initialTab }: Props) {
       {activeTab === 'conversations' && <ConversationsTab botId={bot.id} />}
       {activeTab === 'embed' && <EmbedTab bot={bot} />}
       {activeTab === 'tools' && <ToolsTab bot={bot} />}
+      {activeTab === 'evaluate' && <EvaluateTab bot={bot} />}
     </div>
   );
 }

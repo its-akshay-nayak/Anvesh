@@ -106,7 +106,7 @@ export function StudyModeUI({ slug, name, avatarEmoji, themeColor, welcomeMessag
         <div className="px-6 py-5 space-y-5">
           {/* Topic focus (optional) */}
           <div>
-            <label htmlFor="study-topic" className="block text-sm font-medium mb-1.5 flex items-center gap-1.5">
+            <label htmlFor="study-topic" className="flex text-sm font-medium mb-1.5 items-center gap-1.5">
               <Target className="w-3.5 h-3.5 text-indigo-500" />
               What topic do you want to focus on? <span className="text-muted-foreground font-normal">(optional)</span>
             </label>
@@ -203,7 +203,7 @@ export function StudyModeUI({ slug, name, avatarEmoji, themeColor, welcomeMessag
 
                 {/* Language */}
                 <div>
-                  <label htmlFor="study-language" className="block text-xs font-medium mb-1.5 text-muted-foreground uppercase tracking-wide flex items-center gap-1">
+                  <label htmlFor="study-language" className="flex text-xs font-medium mb-1.5 text-muted-foreground uppercase tracking-wide items-center gap-1">
                     <Languages className="w-3 h-3" /> Preferred language
                   </label>
                   <input

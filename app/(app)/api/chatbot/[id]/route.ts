@@ -18,11 +18,16 @@ const updateSchema = z.object({
   description: z.string().max(500).optional().nullable(),
   avatarEmoji: z.string().max(8).optional(),
   welcomeMessage: z.string().max(1000).optional(),
-  systemPrompt: z.string().max(5000).optional().nullable(),
+  systemPrompt: z.string().max(10000).optional().nullable(),
   modelId: z.string().optional(),
   themeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   isPublic: z.boolean().optional(),
   conversationStarters: z.array(z.string().max(200)).max(6).optional(),
+  maxContextTokens: z.number().int().min(0).max(16000).optional(),
+  /** 0–100 integer (divide by 100 before sending to LLM) */
+  temperature: z.number().int().min(0).max(100).optional(),
+  /** 0 = provider default */
+  maxTokens: z.number().int().min(0).max(8192).optional(),
 });
 
 export async function GET(

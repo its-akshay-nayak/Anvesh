@@ -6,6 +6,8 @@ import { Copy, Check, Code2, Globe } from 'lucide-react';
 
 export function EmbedTab({ bot }: { bot: DBChatbot }) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [widgetPosition, setWidgetPosition] = useState<'bottom-right' | 'bottom-left'>('bottom-right');
+  const [widgetLabel, setWidgetLabel] = useState('Ask AI');
 
   const origin =
     typeof window !== 'undefined'
@@ -27,6 +29,8 @@ export function EmbedTab({ bot }: { bot: DBChatbot }) {
   data-chatbot="${bot.slug}"
   data-color="${bot.themeColor}"
   data-base-url="${origin}"
+  data-position="${widgetPosition}"
+  data-label="${widgetLabel}"
 ></script>`;
 
   const copy = async (text: string, key: string) => {
@@ -55,6 +59,7 @@ export function EmbedTab({ bot }: { bot: DBChatbot }) {
             className="flex-1 px-3 py-2 rounded-lg border bg-background text-sm font-mono"
           />
           <button
+            type="button"
             onClick={() => copy(shareUrl, 'share')}
             className="px-3 py-2 rounded-lg border bg-background hover:bg-muted transition-colors flex items-center gap-1.5 text-sm"
           >
@@ -81,6 +86,7 @@ export function EmbedTab({ bot }: { bot: DBChatbot }) {
             {iframeCode}
           </pre>
           <button
+            type="button"
             onClick={() => copy(iframeCode, 'iframe')}
             className="absolute top-2 right-2 px-2 py-1 rounded bg-background border text-xs flex items-center gap-1 hover:bg-muted transition-colors"
           >
@@ -105,11 +111,39 @@ export function EmbedTab({ bot }: { bot: DBChatbot }) {
         <p className="text-xs text-muted-foreground mb-3">
           Paste this before the closing <code>&lt;/body&gt;</code> tag. Adds a floating chat button to any page.
         </p>
+
+        {/* Widget configuration */}
+        <div className="grid grid-cols-2 gap-3 mb-3">
+          <div>
+            <label htmlFor="widget-label" className="text-xs font-medium block mb-1">Button label</label>
+            <input
+              id="widget-label"
+              type="text"
+              value={widgetLabel}
+              onChange={(e) => setWidgetLabel(e.target.value)}
+              maxLength={20}
+              className="w-full px-3 py-1.5 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+          </div>
+          <div>
+            <label htmlFor="widget-position" className="text-xs font-medium block mb-1">Position</label>
+            <select
+              id="widget-position"
+              value={widgetPosition}
+              onChange={(e) => setWidgetPosition(e.target.value as 'bottom-right' | 'bottom-left')}
+              className="w-full px-3 py-1.5 rounded-lg border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            >
+              <option value="bottom-right">Bottom right</option>
+              <option value="bottom-left">Bottom left</option>
+            </select>
+          </div>
+        </div>
         <div className="relative">
           <pre className="bg-muted px-4 py-3 rounded-lg text-xs font-mono overflow-x-auto whitespace-pre leading-relaxed">
             {widgetCode}
           </pre>
           <button
+            type="button"
             onClick={() => copy(widgetCode, 'widget')}
             className="absolute top-2 right-2 px-2 py-1 rounded bg-background border text-xs flex items-center gap-1 hover:bg-muted transition-colors"
           >

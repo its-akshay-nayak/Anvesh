@@ -56,7 +56,7 @@ export async function POST(
 
   const { object } = await generateObject({
     model: resolveSmallModel(),
-    schema: questionSchema,
+    schema: questionSchema as any,
     prompt: `Generate 8 multiple-choice quiz questions based on the following course material.
 Each question should have 4 options, exactly one correct answer, and a brief explanation.
 
